@@ -2,13 +2,16 @@ import contextlib
 import json
 from unittest.mock import patch
 
-from pr_maintenance.common import Blocked
+from pr_maintenance.common import Blocked, digest
 from pr_maintenance.worker import Worker
 from test_git_ops import GitOps, Repository, git
 from test_worker import specification
 
 
-class CodingResultTests(Repository):
+class CodingResultFixture(Repository):
+    stage = "cleanup"
+    feedback = None
+
     def setUp(self):
         super().setUp()
         self.config = {
@@ -23,13 +26,16 @@ class CodingResultTests(Repository):
         skill.mkdir(parents=True)
         (skill / "SKILL.md").write_text("Keep scope narrow.")
         self.spec = specification()
+        self.spec["stage"] = self.stage
+        if self.feedback is not None:
+            self.spec["feedback"] = {"sha256": digest(self.feedback)}
         self.spec["input_head_sha"] = self.spec["pr"]["head"]["sha"] = self.head
         self.spec["base_sha"] = self.spec["pr"]["base"]["sha"] = self.base
         self.attempt = self.spec["attempt_id"]
         self.worker = Worker(self.config)
         self.addCleanup(self.worker.close)
         with patch.object(self.worker, "_schedule"):
-            self.worker.submit(self.spec)
+            self.worker.submit(self.spec, feedback=self.feedback)
         self.owned = GitOps(self.worker.checkout(self.spec), str(self.origin))
         self.result_path = self.worker.artifacts(self.attempt) / "result.json"
         checks = contextlib.ExitStack()
@@ -59,6 +65,8 @@ class CodingResultTests(Repository):
         self.run.assert_called_once()
         self.assertEqual(self.worker.submit(specification())["state"], "accepted")
 
+
+class CodingResultTests(CodingResultFixture):
     def test_missing_result_is_completed_blocker_not_noop(self):
         status = self.worker.execute(self.attempt)
         self.assert_completed_blocker(status, "missing private result")
@@ -201,3 +209,28 @@ class CodingResultTests(Repository):
 
     def test_interrupted_execution_during_result_read_cannot_be_overwritten_by_blocked(self):
         self.assert_result_evidence_change_holds_ownership("blocked", execution_interrupted=True)
+
+
+class FeedbackResultTests(CodingResultFixture):
+    stage = "feedback"
+    feedback = {"conversation": [{"id": 6913622102}], "reviews": [], "inline": []}
+
+    def result(self, identity):
+        return {"outcome": "no_change", "feedback_dispositions": [{
+            "id": identity, "disposition": "not applicable", "reason": "Informational review with no findings",
+        }]}
+
+    def test_feedback_accepts_string_form_of_snapshot_id(self):
+        status = self.execute_result(self.result("6913622102"))
+        self.assertEqual(status["state"], "noop")
+        self.assertTrue(status["quiescent"])
+        self.assertEqual(status["publication_state"], "not_published")
+        self.assertEqual(git(self.origin, "rev-parse", "refs/heads/topic"), self.head)
+
+    def test_feedback_still_requires_every_snapshot_item(self):
+        self.assert_completed_blocker(self.execute_result(self.result("6913622103")), "dispositions and reasons")
+
+    def test_feedback_still_requires_a_reason(self):
+        result = self.result("6913622102")
+        result["feedback_dispositions"][0]["reason"] = " "
+        self.assert_completed_blocker(self.execute_result(result), "dispositions and reasons")

@@ -781,12 +781,12 @@ class Worker:
         dispositions = result.get("feedback_dispositions", [])
         if spec["stage"] == "feedback":
             snapshot = self._prompt_spec(spec)["feedback"]
-            ids = {item["id"] for surface in ("conversation", "reviews", "inline") for item in snapshot.get(surface, [])}
+            ids = {str(item["id"]) for surface in ("conversation", "reviews", "inline") for item in snapshot.get(surface, [])}
             allowed = ("fixed", "already addressed", "not applicable", "needs decision")
             if (not isinstance(dispositions, list) or any(not isinstance(item, dict) or item.get("disposition") not in allowed
                     or not isinstance(item.get("reason"), str) or not item["reason"].strip()
                     or type(item.get("id")) not in (int, str) for item in dispositions)
-                    or not ids <= {item.get("id") for item in dispositions}):
+                    or not ids <= {str(item.get("id")) for item in dispositions}):
                 raise CodingResultBlocked("feedback result needs dispositions and reasons for the immutable snapshot")
         summary = {"outcome": outcome, "summary": result.get("summary", ""), "feedback_dispositions": dispositions,
                    "blockers": [{key: item[key] for key in ("reason", "next_action")} for item in blockers],
