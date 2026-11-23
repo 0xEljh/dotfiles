@@ -84,10 +84,9 @@ Keep a coordinator-owned run record using the T3 procedure. Track descriptive
 workstream names, worker links, outputs, and status. Before launching dependent
 work, check acceptance evidence, outstanding helper work, and access to its inputs.
 
-While the run has unfinished work, arrange scheduled check-ins every 30 minutes.
-Use up to 60 minutes for long-running phases. Reconcile the whole flow, including
-uncollected results, unanswered questions, pending handoffs, and integration,
-not just running agents.
+Use completion wakes as the primary trigger. While work is unfinished, arrange
+hourly fallback check-ins unless the user specifies another cadence. Reconcile
+the whole flow: uncollected results, questions, handoffs, and integration.
 
 On resume, reconcile existing workers and outputs before launching more.
 If a worker is blocked or fails, address the affected work and continue unrelated
