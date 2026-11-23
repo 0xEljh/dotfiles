@@ -2,7 +2,6 @@
 
 let
   user = "elijah";
-  sharedFiles = import ../shared/files.nix { inherit config pkgs; };
 in
 {
   imports = [
@@ -29,7 +28,11 @@ in
       home = {
         enableNixpkgsReleaseCheck = false;
         packages = import ./packages.nix { inherit pkgs fff; };
-        file = sharedFiles;
+        # Imported here (inside the home-manager module), not in the outer
+        # `let`, so `config` is the home-manager config. shared/files.nix uses
+        # `config.lib.file.mkOutOfStoreSymlink` and `config.home.homeDirectory`,
+        # which only exist on the HM config — not the nix-darwin `config`.
+        file = import ../shared/files.nix { inherit config pkgs; };
         stateVersion = "23.11";
       };
       programs = import ../shared/home-manager.nix { inherit config pkgs lib; };
