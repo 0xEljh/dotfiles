@@ -22,10 +22,12 @@ import { SessionEvent } from "@opencode/core/session/event"
 import { SessionRunner } from "@opencode/core/session/runner/index"
 import { SessionTable } from "@opencode/core/session/sql"
 import { Workspace } from "@opencode/core/workspace"
+import { Document, Info } from "@opencode/schema/config"
+import { ConfigExperimental } from "@opencode/schema/config/experimental"
 import { testEffect } from "./lib/effect"
 
-// Nix supplies the expected timeout, not a configuration override for the tested service.
-const idleTTL = Duration.fromInputUnsafe(process.env.OPENCODE_TEST_IDLE_TTL ?? "16 hours")
+// Exercise the global-config timeout through the upstream per-location Config service.
+const idleTTL = Duration.fromInputUnsafe("16 hours")
 const margin = Duration.fromInputUnsafe("2 minutes")
 const cleanup = Duration.sum(idleTTL, margin)
 const longPause = Duration.max(idleTTL, Duration.fromInputUnsafe("17 hours"))
@@ -39,7 +41,10 @@ const controls = new Map<string, Control>()
 const locations = Layer.effect(LocationServiceMap.Service, Effect.gen(function* () {
   const bus = yield* Bus.Service
   const map = yield* LayerMap.make((location: Location.Ref) => Layer.mergeAll(
-    Config.testLayer([]),
+    Config.testLayer(location.workspaceID === undefined ? [new Document({
+      type: "document",
+      info: new Info({ experimental: new ConfigExperimental.Info({ location_idle_timeout: idleTTL }) }),
+    })] : []),
     Layer.succeed(Location.Service, Location.Service.of({
       directory: location.directory, workspaceID: location.workspaceID,
       project: { id: Project.ID.global, directory: location.directory, canonical: location.directory },
@@ -144,14 +149,14 @@ describe("location retention", () => {
       expect(Array.from(yield* RcMap.keys(map.rcMap))).toEqual([])
     }))
 
-  it.effect("default idle TTL matches the configured package value", () => Effect.gen(function* () {
+  it.effect("configured 16 hour idle TTL overrides the unchanged upstream default", () => Effect.gen(function* () {
     const map = yield* LocationServiceMap.Service
     yield* Location.Service.pipe(Effect.provide(map.get(ref)), Effect.scoped)
+    yield* Location.Service.pipe(Effect.provide(map.get(sibling)), Effect.scoped)
     yield* TestClock.adjust("1 minute")
-    const half = Duration.times(idleTTL, 0.5)
-    yield* TestClock.adjust(half)
+    yield* TestClock.adjust(Duration.subtract(idleTTL, Duration.fromInputUnsafe("1 minute")))
     expect(Array.from(yield* RcMap.keys(map.rcMap))).toEqual([ref])
-    yield* TestClock.adjust(Duration.sum(half, margin))
+    yield* TestClock.adjust(margin)
     expect(Array.from(yield* RcMap.keys(map.rcMap))).toEqual([])
   }))
 })

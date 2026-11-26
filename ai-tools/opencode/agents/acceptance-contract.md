@@ -1,6 +1,7 @@
 ---
 description: Black-box acceptance verifier. Derives expected results from requirements and checks them through the real consumer interface.
 mode: subagent
+model: openai/gpt-6.2-sol#medium
 permissions:
   - action: shell
     resource: "*"

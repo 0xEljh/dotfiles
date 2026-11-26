@@ -176,7 +176,7 @@ describe("provider boundary", () => {
     const base = {
       prompt: [{ role: "user", content: "Inspect this." }],
       headers: {
-        "x-opencode-agent": "reviewer-systems-fable",
+        "x-opencode-agent": "reviewer-systems",
         "x-opencode-directory": repository,
       },
     }
@@ -187,7 +187,7 @@ describe("provider boundary", () => {
     await expect(
       model.doGenerate({
         ...base,
-        providerOptions: { "claude-agent": { effort: "medium" } },
+        providerOptions: { "claude-agent": { effort: "low" } },
       } as never),
     ).rejects.toThrow("unsupported effort")
   })

@@ -5,6 +5,7 @@ import { Integration, Model, Plugin, Provider } from "@opencode/plugin"
 import { checkClaudeLogin } from "./auth-v2.js"
 import {
   AUTH_SENTINEL,
+  EFFORTS,
   MODELS,
   PROVIDER_ID,
   assertAllowedAgent,
@@ -29,7 +30,7 @@ export default Plugin.define({
         name,
         capabilities: { tools: false, input: ["text"], output: ["text"] },
         limit: { context: 1_000_000, output: 128_000 },
-        variants: ["high", "xhigh"].map(effort => ({
+        variants: EFFORTS.map(effort => ({
           id: Model.VariantID.make(effort),
           settings: { effort },
         })),

@@ -22,7 +22,7 @@ afterEach(() => {
   syncBuiltinESMExports()
 })
 
-test("the real adapter retains adjacent instructions and followup chronology in SDK task text", async () => {
+test.each(["medium", "xhigh"])("the real adapter forwards %s effort and retains instruction and followup chronology", async effort => {
   const received: unknown[] = []
   query.mockImplementation(async function* (request) {
     expect(typeof request.prompt).not.toBe("string")
@@ -55,7 +55,7 @@ test("the real adapter retains adjacent instructions and followup chronology in 
   const options = {
     prompt,
     headers: { "x-opencode-agent": "reviewer", "x-opencode-directory": repository },
-    providerOptions: { "claude-agent": { effort: "xhigh" } },
+    providerOptions: { "claude-agent": { effort } },
   }
   await model.doGenerate(options as never)
   const stream = await model.doStream(options as never)
@@ -73,7 +73,7 @@ test("the real adapter retains adjacent instructions and followup chronology in 
   ].join("\n\n")
   for (const [request] of query.mock.calls) {
     expect(request.options).toMatchObject({
-      model: "claude-fable-5-2", effort: "xhigh", title: "OpenCode read-only review",
+      model: "claude-fable-5-2", effort, title: "OpenCode read-only review",
       tools: ["Read", "Glob", "Grep", "WebSearch"], maxTurns: 16, maxBudgetUsd: 5,
     })
     expect(request.options.systemPrompt).not.toContain("KEEP_ME")

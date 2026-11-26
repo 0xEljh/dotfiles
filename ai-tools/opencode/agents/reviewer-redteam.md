@@ -4,7 +4,7 @@ description:
   operations, and public interfaces. Use selectively for risk. Has no access to
   explore subagents; frontload relevant review context when possible.
 mode: subagent
-model: zai-coding-plan/glm-5.3#high
+model: zai-coding-plan/glm-5.3-flash#max
 permission:
   read: allow
   glob: allow

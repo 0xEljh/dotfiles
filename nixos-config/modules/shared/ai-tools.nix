@@ -15,7 +15,10 @@ let
     builtins.toJSON (
       builtins.fromJSON (builtins.readFile ./config/opencode.json)
       // {
-        plugins = [ "file://${opencodeClaudeAgent}/lib/opencode-claude-agent/dist/v2" ];
+        plugins = [
+          "-opencode.provider.claude-agent"
+          "file://${opencodeClaudeAgent}/lib/opencode-claude-agent/dist/v2"
+        ];
       }
     )
   );
@@ -56,7 +59,8 @@ in
         CTX7_TELEMETRY_DISABLED = "1";
       };
 
-      activation.setupAITools = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      # Install generated provider settings before restarting their consumers.
+      activation.setupAITools = lib.hm.dag.entryBetween [ "reloadSystemd" ] [ "writeBoundary" ] ''
         DOTFILES_DIR="$HOME/dotfiles"
         AI_TOOLS="$DOTFILES_DIR/ai-tools"
         HF_CLI=${huggingFaceCli}/bin/hf

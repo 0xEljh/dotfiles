@@ -5,15 +5,16 @@ import type { LanguageModelV3Prompt } from "@ai-sdk/provider"
 export const AUTH_SENTINEL = "claude-agent-cli-authenticated"
 export const CLIENT_APP = "opencode-claude-agent/0.1.0"
 export const PROVIDER_ID = "claude-agent"
+export const EFFORTS = ["medium", "high", "xhigh"] as const
 export const MODELS = {
   "claude-sonnet-5-5": "Claude Sonnet 5.5 (Agent SDK)",
   "claude-opus-5-5": "Claude Opus 5.5 (Agent SDK)",
   "claude-fable-5-2": "Claude Fable 5.2 (Agent SDK)",
 }
 
-const ALLOWED_AGENT_NAMES = new Set([
+export const ALLOWED_AGENT_NAMES: ReadonlySet<string> = new Set([
   "reviewer",
-  "reviewer-systems-fable",
+  "reviewer-systems",
 ])
 
 const ENV_ALLOWLIST = new Set([

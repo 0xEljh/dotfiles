@@ -99,7 +99,11 @@ describe("v2 reviewer registration and routing", () => {
       expect(model).toMatchObject({
         capabilities: { tools: false, input: ["text"], output: ["text"] },
         limit: { context: 1_000_000, output: 128_000 },
-        variants: [{ id: "high", settings: { effort: "high" } }, { id: "xhigh", settings: { effort: "xhigh" } }],
+        variants: [
+          { id: "medium", settings: { effort: "medium" } },
+          { id: "high", settings: { effort: "high" } },
+          { id: "xhigh", settings: { effort: "xhigh" } },
+        ],
       })
     }
     expect(h.method).toHaveBeenCalledWith({
@@ -144,10 +148,10 @@ describe("v2 reviewer registration and routing", () => {
       "x-opencode-directory": "/session/repository", "x-opencode-session": "session-one",
     })
     h.get.mockResolvedValue({ agent: "build", location: { directory: "/moved/repository" } })
-    const second = h.request({ agent: h.Agent.ID.make("reviewer-systems-fable") })
+    const second = h.request({ agent: h.Agent.ID.make("reviewer-systems") })
     await h.run(second)
     expect(second.headers["x-opencode-directory"]).toBe("/moved/repository")
-    expect(second.headers["x-opencode-agent"]).toBe("reviewer-systems-fable")
+    expect(second.headers["x-opencode-agent"]).toBe("reviewer-systems")
     expect(h.active).toHaveBeenCalledTimes(2)
     expect(checkClaudeLogin).toHaveBeenCalledTimes(2)
     expect(h.status).toHaveBeenLastCalledWith(expect.objectContaining({ status: undefined }))

@@ -6,8 +6,8 @@ description:
 harnesses:
   opencode:
     mode: subagent
-    model: opencode-go/muse-spark-1.3-contributor
-    variant: xhigh
+    model: opencode-go/hy4
+    variant: high
     permission:
       "*": deny
       read: allow

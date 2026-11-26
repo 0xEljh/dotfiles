@@ -4,20 +4,20 @@ let
   sources = {
     x86_64-linux = {
       platform = "linux-x64";
-      hash = "sha256-DHXguU6dVs7Od6u30D6ZlbR7eVBt9dzKMEbuuIjbWTQ=";
+      hash = "sha256-k8paKr5F87ysbdVbr/i7BsSsgktw+JZQtU5ci4Db7xg=";
     };
     aarch64-darwin = {
       platform = "darwin-aarch64";
-      hash = "sha256-qd9Ibq9+nbm967H6Ql6MmAmr14OxxRjR28UJalO4Ye0=";
+      hash = "sha256-vl8X1jbWmbLqosGorIAsh/CBXMtf4my+Y9I5U1SuXQ0=";
     };
   };
   source = sources.${stdenv.hostPlatform.system};
 in
-stdenv.mkDerivation {
+stdenv.mkDerivation (finalAttrs: {
   pname = "opencode-build-bun";
-  version = "1.4.2";
+  version = "1.4.4";
   src = fetchurl {
-    url = "https://registry.npmjs.org/@oven/bun-${source.platform}/-/bun-${source.platform}-1.4.2.tgz";
+    url = "https://registry.npmjs.org/@oven/bun-${source.platform}/-/bun-${source.platform}-${finalAttrs.version}.tgz";
     inherit (source) hash;
   };
   sourceRoot = "package";
@@ -31,4 +31,4 @@ stdenv.mkDerivation {
     install -Dm755 bin/bun "$out/bin/bun"
     runHook postInstall
   '';
-}
+})

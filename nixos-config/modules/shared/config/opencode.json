@@ -2,7 +2,12 @@
   "$schema": "https://opencode.ai/config.json",
   "update": "disable",
   "experimental": {
-    "subagent_depth": 2
+    "subagent_depth": 2,
+    "location_idle_timeout": "16 hours"
+  },
+  "compaction": {
+    "auto": true,
+    "buffer": "58%"
   },
   "model": "openai/gpt-6.1-sol",
   "agent": {

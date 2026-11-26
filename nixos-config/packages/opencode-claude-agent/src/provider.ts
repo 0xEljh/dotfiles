@@ -15,6 +15,7 @@ import {
   assertSafeGlobPattern,
   assertSafeToolPath,
   AUTH_SENTINEL,
+  EFFORTS,
   MODELS,
   PROVIDER_ID,
   resolveWorkspace,
@@ -56,10 +57,11 @@ function header(options: LanguageModelV3CallOptions, name: string): string | und
   return undefined
 }
 
-function effort(options: LanguageModelV3CallOptions, provider: string): "high" | "xhigh" {
+function effort(options: LanguageModelV3CallOptions, provider: string): (typeof EFFORTS)[number] {
   const value = options.providerOptions?.[provider]?.effort
-  if (value === undefined || value === "high") return "high"
-  if (value === "xhigh") return "xhigh"
+  if (value === undefined) return "high"
+  const selected = EFFORTS.find(level => level === value)
+  if (selected) return selected
   throw new Error(`Claude Agent rejected unsupported effort: ${String(value)}`)
 }
 

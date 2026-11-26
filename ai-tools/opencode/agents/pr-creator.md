@@ -3,7 +3,7 @@ description:
   Creates and coordinates GitHub pull requests from local or remote worktrees.
   Use when asked to commit, push, open, or update a PR and check linked changes.
 mode: subagent
-model: openai/gpt-6.1-sol
+model: openai/gpt-6.2-sol
 variant: high
 permission:
   "*": deny

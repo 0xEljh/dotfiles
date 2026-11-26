@@ -1,7 +1,7 @@
 ## Design review
 
 These roles review proposals, plans, and design documents, not implementations.
-After drafting a non-trivial design, run `reviewer`: Fable 5.2 at high effort
+After drafting a non-trivial design, run `reviewer`: Fable 5.2 at medium effort
 through the Claude Agent SDK. It is the normal broad review, not an escalation
 reserved for exceptional designs.
 
@@ -10,11 +10,11 @@ requirements:
 
 - `reviewer-independent` (Muse Spark): another broad perspective when no
   narrower specialist fits, or when another independent review would help.
-- `reviewer-architecture` (GLM 5.3 Flash): independent reframing, alternatives,
+- `reviewer-architecture` (GPT-6.2 Astra): independent reframing, alternatives,
   module boundaries, coupling, APIs, and hard-to-reverse decisions.
 - `reviewer-systems` (Fable 5.2): state, lifecycle, distributed behavior,
   migrations, rollout, and cross-boundary failure handling.
-- `reviewer-redteam` (GLM 5.3): security, concurrency, destructive operations,
+- `reviewer-redteam` (GLM 5.3 Flash): security, concurrency, destructive operations,
   privacy, and public boundaries.
 
 Use these specialists liberally wherever their perspective could change the

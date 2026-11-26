@@ -6,7 +6,7 @@ description:
 harnesses:
   opencode:
     mode: subagent
-    model: openai/gpt-6.1-sol#high
+    model: openai/gpt-6.2-sol#high
     permissions:
       # Allow remote tooling; extension-based prompts apply only to native edits.
       - action: "*"

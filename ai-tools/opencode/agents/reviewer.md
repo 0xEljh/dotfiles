@@ -1,10 +1,10 @@
 ---
 description:
-  Default design reviewer using Fable 5.2 high through Claude Agent SDK. Review
+  Default design reviewer using Fable 5.2 medium through Claude Agent SDK. Review
   proposals, plans, and designs broadly. Use for every non-trivial design;
   frontload the proposal and relevant context. Not implementation review.
 mode: subagent
-model: claude-agent/claude-fable-5-2#high
+model: claude-agent/claude-fable-5-2#medium
 permissions:
   - action: "*"
     resource: "*"

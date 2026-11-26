@@ -4,12 +4,13 @@
   fetchzip,
   callPackage,
   autoPatchelfHook,
+  patchelf,
   makeWrapper,
   ripgrep,
   nodejs,
   sysctl,
+  wayland,
   writableTmpDirAsHomeHook,
-  idleTimeout ? "16 hours",
 }:
 
 let
@@ -18,39 +19,36 @@ let
     aarch64-darwin = "darwin-arm64";
   }.${stdenv.hostPlatform.system};
   upstreamSource = fetchzip {
-    url = "https://github.com/anomalyco/opencode/archive/026b106bc5d41b679ffc413264229c340871e4d3.tar.gz";
-    hash = "sha256-7bpaROwB9JYucjqOKh92oWi2iuYmo7pXyUxYKgj4OkI=";
+    url = "https://github.com/anomalyco/opencode/archive/a6b15d33daf6ab7d35569f6d711fdb630b9f04e7.tar.gz";
+    hash = "sha256-7vw0TcaFsMN+XbZoU1gwHE1r8ppPPK0CTQqPbVQozT8=";
   };
   buildBun = callPackage ./bun-build.nix { };
-  nodeModules = callPackage "${upstreamSource}/nix/node_modules.nix" {
+  nodeModules = callPackage "${upstreamSource}/nix/node_modules.nix" ({
     bun = buildBun;
-    rev = "026b106";
-  };
+    rev = "a6b15d3";
+  } // lib.optionalAttrs stdenv.hostPlatform.isLinux {
+    # Recomputed for the pinned source and Bun 1.4.4.
+    hash = "sha256-PYcpyYP/i0e6ZIt27u1tFYbjU4Cl848w77dU1NiIEls=";
+  });
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "opencode-v2";
-  version = "2.0.28-preserve.1";
+  version = "2.3.0";
 
   src = upstreamSource;
-  # Upstream PR #57416 plus its Job.runningBackground prerequisite. Keep the
-  # 2.x identity: T3 selects its protocol adapter from the executable's major.
-  patches = [ ./preserve-active-sessions.patch ];
 
   nativeBuildInputs = [
     buildBun
     nodejs
     makeWrapper
     writableTmpDirAsHomeHook
-  ] ++ lib.optional stdenv.hostPlatform.isLinux autoPatchelfHook;
+  ] ++ lib.optionals stdenv.hostPlatform.isLinux [ autoPatchelfHook patchelf ];
   buildInputs = lib.optional stdenv.hostPlatform.isLinux stdenv.cc.cc.lib;
 
   # The Bun executable includes the CLI, native addons, and web assets.
   dontStrip = true;
 
   postPatch = ''
-    substituteInPlace packages/core/src/location-activity.ts \
-      --replace-fail 'options.timeToLive ?? "60 minutes"' \
-                     ${lib.escapeShellArg "options.timeToLive ?? ${builtins.toJSON idleTimeout}"}
     cp ${./location-retention.test.ts} packages/core/test/location-retention.test.ts
   '';
 
@@ -59,6 +57,18 @@ stdenv.mkDerivation (finalAttrs: {
     cp -R ${nodeModules}/. .
     chmod -R u+w node_modules packages/*/node_modules
     patchShebangs node_modules packages/*/node_modules
+    ${lib.optionalString stdenv.hostPlatform.isLinux ''
+      # This executable is embedded with a checksum, then extracted at runtime.
+      # Fix its loader before embedding; install-time ELF hooks cannot reach it.
+      opencodePty=$(bun --cwd packages/cli -e '
+        import { resolveOpencodePty } from "./script/opencode-pty.ts"
+        console.log((await resolveOpencodePty({ platform: process.platform, arch: process.arch, libc: "glibc" })).source)
+      ')
+      patchelf --set-interpreter ${lib.escapeShellArg stdenv.cc.bintools.dynamicLinker} \
+        --set-rpath ${lib.escapeShellArg (lib.makeLibraryPath [ stdenv.cc.libc ])} "$opencodePty"
+      patchelf --print-interpreter "$opencodePty"
+      patchelf --print-rpath "$opencodePty"
+    ''}
     runHook postConfigure
   '';
 
@@ -66,7 +76,6 @@ stdenv.mkDerivation (finalAttrs: {
     OPENCODE_VERSION = finalAttrs.version;
     OPENCODE_CHANNEL = "latest";
     NODE_OPTIONS = "--max-old-space-size=4096";
-    OPENCODE_TEST_IDLE_TTL = idleTimeout;
   } // lib.optionalAttrs stdenv.hostPlatform.isLinux {
     LD_LIBRARY_PATH = lib.makeLibraryPath [ stdenv.cc.cc.lib ];
     LD_PRELOAD = "${stdenv.cc.cc.lib}/lib/libstdc++.so.6";
@@ -74,7 +83,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   buildPhase = ''
     runHook preBuild
-    bun run --cwd packages/cli script/build.ts --target=opencode-${platform} --skip-install
+    OPENCODE_TARGET=${platform} bun run --cwd packages/cli script/build.ts --skip-install
     runHook postBuild
   '';
 
@@ -82,7 +91,7 @@ stdenv.mkDerivation (finalAttrs: {
   checkPhase = ''
     runHook preCheck
     pushd packages/core
-    bun test ./test/location-retention.test.ts --timeout 30000
+    bun test ./test/location-retention.test.ts ./test/location-activity.test.ts --timeout 30000
     popd
     runHook postCheck
   '';
@@ -101,7 +110,7 @@ stdenv.mkDerivation (finalAttrs: {
     makeWrapper "$out/lib/opencode-v2/bin/opencode" "$out/bin/opencode" \
       --prefix PATH : ${lib.makeBinPath ([ ripgrep ] ++ lib.optional stdenv.hostPlatform.isDarwin sysctl)} \
       ${lib.optionalString stdenv.hostPlatform.isLinux ''
-      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ stdenv.cc.cc.lib ]} \
+      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ stdenv.cc.cc.lib wayland ]} \
       --prefix LD_PRELOAD : "${stdenv.cc.cc.lib}/lib/libstdc++.so.6"
       ''}
 
