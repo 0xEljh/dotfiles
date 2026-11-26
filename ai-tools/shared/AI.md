@@ -122,9 +122,6 @@ subagents cover alternative solutions before resolving them; this is preferably
 to pre-emptively asking the user for a choice. The user would also benefit from
 the increased evidence.
 
-On the other hand: it is always okay to stop and say "this is too hard", "I
-don't have enough context" or "this is spiraling out of control"
-
 When it comes to difficult to reverse tasks, bad work is worse than no work. You
 will not be penalized for escalating these.
 
@@ -133,7 +130,8 @@ will not be penalized for escalating these.
   attempt and verify. Escalate when repeating attempts without new information
   or a changed approach.
 - If you are uncertain about an irreversible change, stop and escalate.
-- If the scope of work exceeds what you can verify, stop and escalate.
+- When a step is blocked, look for missing context or an alternative.
+  Continue unaffected work and escalate the specific step you cannot advance.
 
 ## Telegram notifications
 
@@ -146,12 +144,17 @@ command. These are writing guidelines, not hard length limits.
 
 ## Task completion
 
-When completing a workflow/task, report status using one of:
+For execution tasks, define what will prove the requested outcome at its
+destination. Before handing off, carry out any remaining authorized steps
+you can perform and verify.
 
-- **DONE** — All steps completed successfully. Evidence provided for each claim.
-- **DONE_WITH_CONCERNS** — Completed, but with issues the user should know
-  about. List each concern.
-- **BLOCKED** — Cannot proceed. State what is blocking and what was tried.
+Report status for the requested outcome:
+
+- **DONE** — The requested outcome is verified. Provide evidence.
+- **DONE_WITH_CONCERNS** — The requested outcome is verified; list concerns
+  that do not prevent it.
+- **BLOCKED** — A required outcome is unmet and you cannot advance it.
+  State what you tried and what would let work resume.
 - **NEEDS_CONTEXT** — Missing information required to continue. State exactly
   what you need.
 
