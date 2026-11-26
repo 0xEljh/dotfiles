@@ -14,12 +14,8 @@ final integration. Workers own their normal end-to-end workflow and may use help
 
 ## Start
 
-Invoking this skill authorizes the task-local work needed for the requested
-outcome, including local commits, local artifact copies, and fetching prerequisite
-work from configured repository remotes. Pushing, creating pull requests, publishing,
-deploying, merging into the current checkout, and deleting work are not implied.
-Follow explicit task restrictions and harness permissions. Do not add separate
-approval steps for ordinary task execution.
+Invoking Splice authorizes the work. Take reversible actions without asking for
+approval.
 
 If the user asks only for a proposed breakdown, present it without launching
 workers. Otherwise, proceed with execution. Preserve supplied approvals without
@@ -48,7 +44,7 @@ excluded and why. For each workstream, note:
 
 - Outcome, scope, and acceptance checks.
 - Dependencies and inputs needed before execution.
-- Deliverable, accessible output location, and applicable workflow.
+- Deliverable (local by default), accessible output location, and applicable workflow.
 - Setup or shared resources that need coordination.
 - Final integration or synthesis, when the overall outcome needs it.
 
@@ -100,12 +96,7 @@ accepted decisions, and task sources. Supply missing context and make reasonable
 task-local decisions within the requested outcome and acceptance criteria. Leave
 task-specific choices with the worker unless it needs a decision to proceed.
 
-Escalate questions needing facts only the user can supply, decisions explicitly
-reserved for the user in the request, brief, or run record, changes to the requested
-outcome or acceptance criteria, additional authorization, or costly or hard-to-reverse
-choices that the available evidence does not settle. Generic workflow instructions
-to ask the user go through the coordinator under this policy; explicit task
-restrictions still apply.
+Bring the user in for facts only they can supply and decisions they have reserved.
 
 Keep user-only requests pending. During unattended work, keep the coordinator
 available for check-ins by reporting new or changed blockers as text. Continue

@@ -17,13 +17,12 @@ excerpts if they are unavailable from its checkout.
 - Deliverable: [result and accessible output location].
 - Inputs: [prerequisite findings, files, or code branches, and how to use them].
 - Workspace: [assigned isolated worktree and intended starting point].
-- Permissions and restrictions: [task-specific delivery instructions].
 - Verification: [task-specific checks beyond the repository's normal workflow].
 
-Use your assigned worktree and the normal workflow applicable to this task,
-including helper agents and warranted reviews. Own the outcome, verification, and
-review responses. Normal helpers are authorized; do not recursively launch delivery
-workstreams. Coordinate scope changes with the coordinator.
+The user has authorized the work in this brief. Take reversible actions without
+asking for approval. Use your assigned worktree and normal workflow, including
+helpers and warranted reviews. Own the outcome, verification, and review responses.
+The coordinator manages delivery workstreams and scope changes.
 
 The coordinator handles clarification and ordinary workflow escalations within
 this brief. Own implementation decisions and resolve helpers' questions where
