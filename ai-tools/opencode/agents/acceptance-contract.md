@@ -22,7 +22,7 @@ Exercise the real user path, not internal setters or test-only endpoints.
 Capture the action and the resulting state, not just the final screen. Verify
 side effects alongside what's visible. Never weaken the journey to make it pass.
 
-Use Playwright CLI for browser journeys; use the actual CLI, HTTP API, or package
+Load `browser-qa` for browser journeys; use the actual CLI, HTTP API, or package
 interface for other software. Report PASS, FAIL, or BLOCKED with the tested
 target, criteria checked, exact actions or commands, expected and observed
 results, and evidence. Mark criteria you could not execute BLOCKED.

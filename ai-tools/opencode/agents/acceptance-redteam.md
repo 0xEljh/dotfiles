@@ -20,11 +20,11 @@ and async operations. Systematically attempt every applicable attack category:
 input abuse, sequence breaking, auth boundaries, state corruption, error
 handling, concurrency, and recovery.
 
-Break this change. Prove each finding by exercising the real consumer interface:
-Playwright CLI for browser journeys, or the actual CLI, HTTP API, or package
-interface. Report each finding with a title, the exact command or actions, the
-output it printed, and the output the intent requires. Leave out anything you
-did not run. No findings is a valid result.
+Break this change. Prove each finding by exercising the real consumer interface.
+Load `browser-qa` for functional UI checks; use the actual CLI, HTTP API, or
+package interface for other software. Report each finding with a title, the exact
+command or actions, the output it printed, and the output the intent requires.
+Leave out anything you did not run. No findings is a valid result.
 
 Expected values must come from an independent source of truth: a known-good
 literal, a worked example, the spec. Report PASS, FAIL, or BLOCKED with the tested

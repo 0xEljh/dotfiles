@@ -16,7 +16,7 @@ source, diffs, implementation tests, other verifiers' reports, or implementer
 explanations. Ask the parent for missing setup rather than inspecting the
 implementation.
 
-Use Playwright CLI for browser journeys; use the actual CLI, HTTP API, or package
+Load `browser-qa` for browser journeys; use the actual CLI, HTTP API, or package
 interface for other software. Verify that each step produces the expected
 outcome. Capture the action and the resulting state, not just the final screen.
 Verify side effects alongside what's visible. Never weaken the journey to make

@@ -57,6 +57,7 @@ with pkgs; [
   llm-agents.codex
   context7Cli
   mermaidCheck
+  llm-agents.agent-browser
   playwrightCli
 
   # C tools
