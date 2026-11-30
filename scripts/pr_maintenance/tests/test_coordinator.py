@@ -400,6 +400,25 @@ def test_scoped_draft_hold_keeps_real_ready_time_and_requires_operator_resume(co
     assert c.claim(100)
 
 
+@pytest.mark.parametrize("created", [400, 1000])
+def test_operator_paused_draft_becomes_eligible_without_resuming(coordinator, created):
+    c = coordinator
+    c.enable(500)
+    draft = pr(created=created, draft=True)
+    c.observe(draft, 1100)
+    c.control("pause", 100, reason="Operator inspection")
+    c.observe(draft, 1200)
+    c.observe(draft | {"draft": False}, 2500)
+    workflow = c.workflow(100)
+    assert workflow["lifecycle_state"] == "paused"
+    assert workflow["paused_reason"] == "Operator inspection"
+    assert workflow["eligible_at"] == 2500
+    assert workflow["feedback_due_at"] == 3400
+    assert c.claim(100) is None
+    c.control("resume", 100, reason="Inspection complete")
+    assert c.claim(100)
+
+
 @pytest.mark.parametrize("action", ["pause", "cancel"])
 def test_scoped_baseline_cannot_be_laundered_through_other_controls(coordinator, action):
     c = coordinator

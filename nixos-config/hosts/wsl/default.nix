@@ -13,6 +13,7 @@ in
     ../../modules/shared
     ./secrets.nix
     (import ./services/disk-alert.nix { inherit user; })
+    (import ./services/agent-sync-alert.nix { inherit user; })
     (import ./services/pr-maintenance.nix { inherit user; })
   ];
 

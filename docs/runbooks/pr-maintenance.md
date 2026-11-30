@@ -177,6 +177,26 @@ different host as part of a local test.
 
 ## Inspect a delayed or blocked workflow
 
+Use the strict `health` command for a read-only diagnosis:
+
+```sh
+~/.local/share/pr-maintenance/nix/package/bin/pr-maintenance --config /etc/pr-maintenance/coordinator.json health
+```
+
+`healthy: false` means something needs attention. Check `paging_issue_codes`
+to see whether the scheduled check treats it as a service failure. A stale
+tick, ledger hold, stale report backlog, or three consecutive worker transport
+failures trigger the systemd alert. For these alerts, check
+`journalctl -u pr-maintenance-health.service -n 50 --no-pager`.
+
+An individual hold instead sends a private Telegram notice with the PR, stage,
+and attempt ID. A deadline notice still applies if the worker has stopped but
+the workflow remains paused for inspection. Marking the PR draft and ready
+again does not clear the pause. A cancellation gets a separate
+notice after at least 30 minutes of regular observations. These notices do
+not retry work, lift holds, or authorize publication. Use the steps below to
+inspect the named attempt.
+
 1. Run `pr-maintenance --config /etc/pr-maintenance/coordinator.json status` on
    sleeper-service. Record the PR ID, stage, attempt ID, and paused reason.
 2. Inspect the coordinator journal and the worker's corresponding user unit.
@@ -457,9 +477,10 @@ publication authorization, stale ticks, and stale pending reports produce an
 unhealthy result. `publication_rejected` means an active candidate's handshake
 failed; inspect its private diagnostic. Other PRs and reports continue, and a
 successful handshake clears that warning. A normal running attempt
-does not. Health does not wait for the tick's operator lock. Release the operator
-lock before network delivery. A separate nonblocking delivery lock prevents
-overlapping senders without holding up coordination.
+does not. Health does not wait for the tick's operator lock. The tick releases
+that lock before sending reports. A separate delivery lock prevents overlapping
+sends. The monitor limits each delivery run to about four minutes, including
+destination validation, and leaves unattempted parts queued.
 If Telegram is also unavailable, use the local journal and pending outbox. No
 delivery channel can report its own total outage reliably.
 

@@ -29,6 +29,10 @@ DEFAULTS = {
     "stale_after": None,
     "api_budget": 300,
     "scan_overlap": 600,
+    "health_stale_after": 900,
+    "report_stale_after": 900,
+    "worker_failure_page_after": 3,
+    "cancellation_notice_after": 1800,
     "github_auth": "app",
     "personal_auth_acknowledged": False,
     "allow_repositories": [],
@@ -92,10 +96,14 @@ def load(path: str | Path) -> dict:
     supplied = json.loads(Path(path).read_text())
     config = DEFAULTS | supplied
     validate_github(config)
-    for field in ("feedback_delay", "delay_notice_after", "stage_deadline", "verification_deadline", "review_deadline", "publish_ttl", "api_budget", "scan_overlap"):
+    for field in ("feedback_delay", "delay_notice_after", "stage_deadline", "verification_deadline",
+                  "review_deadline", "publish_ttl", "api_budget", "scan_overlap", "health_stale_after",
+                  "report_stale_after", "cancellation_notice_after"):
         value = config[field]
         if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
             raise ValueError(f"{field} must be finite and positive")
+    if type(config["worker_failure_page_after"]) is not int or config["worker_failure_page_after"] <= 0:
+        raise ValueError("worker_failure_page_after must be a positive integer")
     if config["execution_enabled"]:
         if not config["rollout_acknowledged"]:
             raise Blocked("shared-instance credential exposure requires rollout acknowledgement")

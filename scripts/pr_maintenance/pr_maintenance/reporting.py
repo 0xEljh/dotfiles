@@ -13,6 +13,7 @@ from .common import check_secrets, first_secret
 
 
 PART_LIMIT = 3499
+REPORT_REQUEST_TIMEOUT = 75
 
 
 class TransientDeliveryError(RuntimeError):
@@ -41,7 +42,7 @@ class BotSender:
     included in exceptions.
     """
 
-    def __init__(self, argv: Sequence[str], *, timeout: float = 75):
+    def __init__(self, argv: Sequence[str], *, timeout: float = REPORT_REQUEST_TIMEOUT):
         if isinstance(argv, str) or not argv or not all(isinstance(arg, str) and arg for arg in argv):
             raise PermanentDeliveryError("report sender command is not configured")
         self.argv = tuple(argv)
@@ -58,6 +59,8 @@ class BotSender:
             raise TransientDeliveryError("report delivery timed out; acceptance unknown") from None
         except OSError:
             raise PermanentDeliveryError("report sender is unavailable") from None
+        except UnicodeError:
+            raise TransientDeliveryError("report sender response is not valid text") from None
         try:
             data = json.loads(process.stdout)
             if not isinstance(data, dict):
@@ -144,9 +147,11 @@ class Outbox:
     A crash or timeout can repeat the same persisted part, never rerun coding.
     """
 
-    def __init__(self, connection: sqlite3.Connection, now: Callable[[], float] = time.time):
+    def __init__(self, connection: sqlite3.Connection, now: Callable[[], float] = time.time, *, initialize=True):
         self.connection = connection
         self.now = now
+        if not initialize:
+            return
         with _atomic(connection):
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS reports (
@@ -191,12 +196,13 @@ class Outbox:
             )
         return True
 
-    def deliver(self, sender: Callable[[str], int]) -> int:
+    def deliver(self, sender: Callable[[str], int], *, start_before: float | None = None) -> int:
         """Attempt due parts in order, returning confirmed successful part count.
 
         Configuration failures remain pending with a one-hour retry. Rate limits
         defer all pending parts. Unknown exceptions/timeouts retry with backoff;
-        exception text is deliberately not persisted.
+        exception text is deliberately not persisted. A monotonic start deadline
+        leaves unattempted parts unchanged.
         """
         if self.connection.in_transaction:
             raise RuntimeError("report delivery requires committed coordinator state")
@@ -208,6 +214,8 @@ class Outbox:
             ORDER BY r.id, p.part
         """, (self.now(),)).fetchall()
         for report_id, part, text, attempts, full_text, key in rows:
+            if start_before is not None and time.monotonic() >= start_before:
+                break
             check_secrets(key)
             check_secrets(full_text)
             check_secrets(text)
@@ -270,6 +278,12 @@ class Outbox:
         return delivered
 
     def status(self) -> dict:
+        tables = self.connection.execute("""
+            SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('reports', 'report_parts')
+        """).fetchone()[0]
+        if tables == 0:
+            return dict.fromkeys(("pending_reports", "sent_reports", "pending_parts", "sent_parts",
+                                  "attempts", "errors"), 0) | {"oldest_pending_age": None, "next_attempt": None}
         pending_reports, oldest = self.connection.execute("""
             SELECT COUNT(*), MIN(created_at) FROM reports r WHERE EXISTS (
                 SELECT 1 FROM report_parts p WHERE p.report_id = r.id AND p.message_id IS NULL

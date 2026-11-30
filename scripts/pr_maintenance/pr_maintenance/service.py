@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timezone
 
 from .common import Blocked, TERMINAL, canonical, check_secrets, digest, first_secret, private_write, transaction
-from .coordinator import Coordinator, identity
+from .coordinator import DEADLINE_PAUSE, Coordinator, identity
 from .reporting import brief, stage_title, state_title
 from .transport import WorkerOffline
 
@@ -307,7 +307,9 @@ class Service:
                 self.summary(f"initial:{row[0]}:{initial_generation}", workflow, stages[:2], False)
             if all(s["state"] in TERMINAL for s in stages):
                 self.summary(f"final:{row[0]}:{generation}", workflow, stages, True)
-            if workflow["paused_reason"] and workflow["lifecycle_state"] == "paused":
+            if (workflow["paused_reason"] and workflow["lifecycle_state"] == "paused"
+                    and not (workflow["paused_reason"] == DEADLINE_PAUSE
+                             and self.c.meta(f"deadline_pause:{row[0]}"))):
                 self.notice(f"paused:{row[0]}:reason:{digest(workflow['paused_reason'])}", row[0],
                             f"PR maintenance: paused · {workflow['repository']} #{workflow['number']}\n"
                             f"{brief(workflow['paused_reason'])}\n{workflow['pr']['html_url']}"
@@ -425,9 +427,12 @@ class Service:
             self.reports()
             c.db.execute("INSERT OR REPLACE INTO meta VALUES ('last_tick',?)", (str(at),))
             return
+        prior_pass_failures = c.meta("worker_pass_failures", c.meta("worker_connect_failures", "0"))
         try:
             if not self.reconcile():
                 return
+            # Keep transport backoff based on collection as before; paging counts
+            # failures across the whole worker pass.
             c.db.execute("DELETE FROM meta WHERE key IN ('worker_retry_at','worker_connect_failures')")
             for ack in c.db.execute("SELECT attempt_id,epoch FROM incident_acknowledgements WHERE delivered=0").fetchall():
                 response = self.worker.request("cancel", ack["attempt_id"], epoch=ack["epoch"], acknowledge_incident=True)
@@ -452,7 +457,10 @@ class Service:
                 if state == "running" and started_at is not None and at - started_at > c.config.get("stage_deadline", 2700):
                     with transaction(c.db):
                         c._revoke(attempt["pr_id"], attempt["stage"])
-                        c.db.execute("UPDATE workflows SET lifecycle_state='paused',paused_reason='deadline_exceeded; inspection required' WHERE pr_id=?", (attempt["pr_id"],))
+                        c.db.execute("UPDATE workflows SET lifecycle_state='paused',paused_reason=? WHERE pr_id=?",
+                                     (DEADLINE_PAUSE, attempt["pr_id"]))
+                        c.db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)",
+                                     (f"deadline_pause:{attempt['pr_id']}", row[0]))
                         c.db.execute("UPDATE stages SET state='deadline_exceeded' WHERE pr_id=? AND kind=?", (attempt["pr_id"], attempt["stage"]))
                     self.worker.request("cancel", row[0], epoch=stage["authorization_epoch"] + 1)
                     continue
@@ -516,6 +524,8 @@ class Service:
             with transaction(c.db):
                 c.db.execute("INSERT OR REPLACE INTO meta VALUES ('worker_connect_failures',?)", (str(failures),))
                 c.db.execute("INSERT OR REPLACE INTO meta VALUES ('worker_retry_at',?)", (str(retry_at),))
+                c.db.execute("INSERT OR REPLACE INTO meta VALUES ('worker_pass_failures',?)",
+                             (str(int(prior_pass_failures) + 1),))
             for row in c.db.execute("SELECT pr_id FROM workflows WHERE lifecycle_state='active'"):
                 workflow = c.workflow(row[0])
                 if workflow["eligible_at"] is not None and at - workflow["eligible_at"] >= c.config.get("delay_notice_after", 600):
@@ -526,5 +536,9 @@ class Service:
                                 f"{workflow['pr']['html_url']}\n\n"
                                 f"{worker_label} unreachable. Retrying automatically. "
                                 "Attempt retained; no replacement writer started." + self.private_results())
+        else:
+            # A successful collection is not a successful worker pass if a later
+            # cancellation, authorization or submission loses transport.
+            c.db.execute("DELETE FROM meta WHERE key='worker_pass_failures'")
         self.reports()
         c.db.execute("INSERT OR REPLACE INTO meta VALUES ('last_tick',?)", (str(at),))

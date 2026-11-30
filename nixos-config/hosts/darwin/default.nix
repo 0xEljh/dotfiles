@@ -39,6 +39,7 @@ in
   environment.systemPackages =
     with pkgs; [
       vim
+      (pkgs.callPackage ../../packages/persona-launcher { })
     ] ++ (import ../../modules/shared/packages.nix { inherit pkgs fff; });
 
 

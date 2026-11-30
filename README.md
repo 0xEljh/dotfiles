@@ -37,6 +37,15 @@ On first run after `.#build-switch`, grant Accessibility once via
 
 These paths and signatures are stable across rebuilds.
 
+### Persona desktop launchers
+
+The launchers reuse the existing `PersonaAgent` pilot on each desktop. They do not install Persona or its avatar.
+
+- **macOS:** After the next nix-darwin switch, open **Persona** in **Applications → Nix Apps** in Finder.
+- **Windows:** From the dotfiles root in WSL, run `nix run ./nixos-config#persona-start-menu` once. Then open **Persona** from Start. You don't need WSL to open the shortcut. To remove it, delete `Persona.lnk` from `shell:programs` in Explorer.
+
+Neither launcher runs at login or starts the SSH relay. For agent control, run `start-relay.sh` on macOS or `Start-Relay.ps1` on Windows from the native `PersonaAgent` folder after Persona starts.
+
 ### 2) Centralized + Extensible AI-tool configs (`ai-tools/`)
 
 `ai-tools/` is the source-of-truth for agent instructions + shared skills, used by OpenCode, Claude Code, and Codex CLI.

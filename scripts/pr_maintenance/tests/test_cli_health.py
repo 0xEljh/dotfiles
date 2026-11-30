@@ -1,6 +1,8 @@
+import fcntl
 import json
 import select
 import shlex
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -42,10 +44,10 @@ def ledger(tmp_path):
         coordinator.db.close()
 
 
-def health(config_path, monkeypatch, capsys):
+def health(config_path, monkeypatch, capsys, *, monitor=False):
     delivered = []
     monkeypatch.setattr(cli, "_sender", lambda config: lambda text: delivered.append(text) or 1)
-    result = cli.main(["--config", str(config_path), "health"])
+    result = cli.main(["--config", str(config_path), "health", *(["--monitor"] if monitor else [])])
     output = capsys.readouterr()
     assert output.err == ""
     return result, json.loads(output.out), delivered
@@ -61,7 +63,169 @@ def add_attempt(coordinator, state="running", pr_id=100):
     return spec["attempt_id"]
 
 
-def test_live_worker_outage_is_not_healthy_and_notice_is_safe_hourly(ledger, monkeypatch, capsys):
+def test_scheduled_health_notices_held_pr_without_paging(ledger, monkeypatch, capsys):
+    config_path, coordinator, _, at = ledger
+    attempt = add_attempt(coordinator, "inspection_required")
+    sent = []
+    monkeypatch.setattr(cli, "_sender", lambda config: lambda text: sent.append(text) or 1)
+    assert cli.main(["--config", str(config_path), "health"]) == 1
+    assert not sent
+    capsys.readouterr()
+    for check_time in (at, at + 3600):
+        monkeypatch.setattr(cli.time, "time", lambda: check_time)
+        coordinator.db.execute("UPDATE meta SET value=? WHERE key='last_tick'", (str(check_time),))
+        assert cli.main(["--config", str(config_path), "health", "--monitor"]) == 0
+        output = capsys.readouterr()
+        assert output.err == ""
+        status = json.loads(output.out)
+        assert status["healthy"] is False and status["paging_issue_codes"] == []
+    assert len(sent) == 1
+    assert all(field in sent[0] for field in ("EigenformAI/test #100", "Deep modules", attempt, "status"))
+    assert "private raw reason" not in sent[0] and "ghp_" not in sent[0]
+
+
+def test_cancellation_escalates_after_regular_observations_not_attempt_age(ledger, monkeypatch, capsys):
+    config_path, coordinator, _, at = ledger
+    add_attempt(coordinator, "cancel_requested")
+    coordinator.db.execute("UPDATE attempts SET created_at=?", (at - 86400,))
+    for offset in (0, 1200, 1800, 2400, 3000, 3300):
+        now = at + offset
+        monkeypatch.setattr(cli.time, "time", lambda: now)
+        coordinator.db.execute("UPDATE meta SET value=? WHERE key='last_tick'", (str(now),))
+        code, result, sent = health(config_path, monkeypatch, capsys, monitor=True)
+        assert code == 0 and result["pending_cancellations"] == 1
+        assert result["stuck_cancellations"] == int(offset >= 3000)
+        assert result["paging_issue_codes"] == []
+        assert len(sent) == int(offset == 3000)
+        if sent:
+            assert "cancellation stuck · EigenformAI/test #100" in sent[0]
+
+
+def test_monitor_prioritizes_liveness_when_sqlite_writer_is_busy(ledger, monkeypatch, capsys):
+    config_path, coordinator, _, at = ledger
+    add_attempt(coordinator, "inspection_required")
+    coordinator.db.execute("UPDATE meta SET value=? WHERE key='last_tick'", (str(at - 1800),))
+    with sqlite3.connect(coordinator.path) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        code, result, sent = health(config_path, monkeypatch, capsys, monitor=True)
+        assert code == 1 and result["paging_issue_codes"] == ["stale_tick"]
+        assert result["report_delivery"] == "deferred_database_busy" and not sent
+        assert health(config_path, monkeypatch, capsys)[0] == 1
+    code, result, sent = health(config_path, monkeypatch, capsys, monitor=True)
+    assert code == 1 and result["report_delivery"] == "attempted" and len(sent) == 1
+
+
+def test_worker_failure_threshold_keeps_manual_check_strict(ledger, monkeypatch, capsys):
+    config_path, coordinator, _, _ = ledger
+    for failures in (1, 2, 3):
+        coordinator.db.execute("INSERT OR REPLACE INTO meta VALUES ('worker_pass_failures', ?)", (str(failures),))
+        assert health(config_path, monkeypatch, capsys)[0] == 1
+        code, result, sent = health(config_path, monkeypatch, capsys, monitor=True)
+        assert code == int(failures == 3)
+        assert result["issue_codes"] == ["worker_transport_failures"]
+        assert result["paging_issue_codes"] == (["worker_transport_failures"] if failures == 3 else [])
+        assert not sent
+
+
+@pytest.mark.parametrize("malformed_response", [False, True])
+def test_monitor_retains_notice_if_sender_cannot_validate(ledger, capsys, malformed_response):
+    config_path, coordinator, outbox, _ = ledger
+    add_attempt(coordinator, "inspection_required")
+    config = json.loads(config_path.read_text())
+    if malformed_response:
+        config["report_command"] = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'\\xff')"]
+    else:
+        del config["report_command"]
+    config_path.write_text(json.dumps(config))
+    assert cli.main(["--config", str(config_path), "health", "--monitor"]) == 0
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert json.loads(output.out)["report_delivery"] == "sender_unavailable"
+    assert outbox.status()["pending_reports"] == 1
+
+
+def test_strict_health_on_ledger_without_outbox(tmp_path, capsys):
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({"database": str(tmp_path / "ledger.sqlite3")}))
+    config = load(config_path)
+    coordinator = Coordinator(config["database"], config)
+    try:
+        assert cli.main(["--config", str(config_path), "health"]) == 1
+        assert json.loads(capsys.readouterr().out)["issue_codes"] == ["stale_tick"]
+        assert not coordinator.db.execute("SELECT 1 FROM sqlite_schema WHERE name='reports'").fetchone()
+    finally:
+        coordinator.db.close()
+
+
+def test_strict_health_cannot_write_diagnostics_even_if_ledger_is_unreadable(ledger, capsys):
+    config_path, coordinator, _, _ = ledger
+    marker = "private-invalid-ledger-value"
+    coordinator.db.execute("UPDATE meta SET value=? WHERE key='last_tick'", (marker,))
+    for flags in ([], ["--monitor"]):
+        assert cli.main(["--config", str(config_path), "health", *flags]) != 0
+        output = capsys.readouterr()
+        assert not output.out and marker not in output.err
+        diagnostics = config_path.parent / "diagnostics"
+        assert diagnostics.exists() == bool(flags)
+
+
+def test_monitor_leaves_unattempted_parts_queued_when_delivery_is_slow(ledger, monkeypatch, capsys):
+    config_path, coordinator, _, _ = ledger
+    for pr_id in range(100, 106):
+        add_attempt(coordinator, "inspection_required", pr_id)
+    elapsed = 0
+
+    def send(_text):
+        nonlocal elapsed
+        elapsed += 70
+        return 123
+
+    def validate(_config):
+        nonlocal elapsed
+        elapsed += 70
+        return send
+
+    monkeypatch.setattr(cli.time, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(cli, "_sender", validate)
+    assert cli.main(["--config", str(config_path), "health", "--monitor"]) == 0
+    assert json.loads(capsys.readouterr().out)["paging_issue_codes"] == []
+    pending = coordinator.db.execute(
+        "SELECT attempts FROM report_parts WHERE message_id IS NULL"
+    ).fetchall()
+    assert elapsed == 210 and len(pending) == 4 and all(row["attempts"] == 0 for row in pending)
+    for expected_remaining in (2, 0):
+        assert cli.main(["--config", str(config_path), "health", "--monitor"]) == 0
+        assert json.loads(capsys.readouterr().out)["reports"]["pending_parts"] == expected_remaining + 2
+        assert coordinator.db.execute(
+            "SELECT COUNT(*) FROM report_parts WHERE message_id IS NULL"
+        ).fetchone()[0] == expected_remaining
+
+
+def test_tick_does_not_hold_operator_lock_while_sending(ledger, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from pr_maintenance import github, service
+
+    config_path, coordinator, outbox, at = ledger
+    config = json.loads(config_path.read_text())
+    config["execution_enabled"] = False
+    config_path.write_text(json.dumps(config))
+    monkeypatch.setattr(github, "GitHub", lambda config: SimpleNamespace(retry_at=at + 3600))
+    monkeypatch.setattr(service.Service, "tick", lambda self: None)
+    outbox.enqueue("existing-report", None, "A pending notice")
+    lock = coordinator.path.with_suffix(".operator.lock")
+
+    def send(_text):
+        with lock.open("a") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return 123
+
+    monkeypatch.setattr(cli, "_sender", lambda config: send)
+    assert cli.main(["--config", str(config_path), "tick"]) == 0
+    assert json.loads(capsys.readouterr().out)["reports"]["pending_reports"] == 0
+
+
+def test_sustained_worker_outage_and_ledger_hold_page_without_redundant_reports(ledger, monkeypatch, capsys):
     config_path, coordinator, _, at = ledger
     for pr_id in range(100, 108):
         add_attempt(coordinator, "cancel_requested", pr_id)
@@ -72,7 +236,7 @@ def test_live_worker_outage_is_not_healthy_and_notice_is_safe_hourly(ledger, mon
     coordinator.db.execute("UPDATE attempts SET last_contact=?", (at - 86400,))
     monkeypatch.setattr(cli.time, "time", lambda: at)
     for _ in range(2):
-        code, result, delivered = health(config_path, monkeypatch, capsys)
+        code, result, delivered = health(config_path, monkeypatch, capsys, monitor=True)
         assert code == 1
         assert result["healthy"] is False
         assert result["live"] is True
@@ -86,14 +250,9 @@ def test_live_worker_outage_is_not_healthy_and_notice_is_safe_hourly(ledger, mon
         assert result["pending_cancellations"] == 8
         assert result["recovery_hold"] is True
         assert "private" not in json.dumps(result)
-        assert all("ghp_" not in text and "raw reason" not in text for text in delivered)
-    reports = coordinator.db.execute("SELECT text FROM reports").fetchall()
-    assert len(reports) == 1
-    assert "worker transport failures" in reports[0][0]
-    assert "no replacement" in reports[0][0].lower()
-    assert reports[0][0].startswith("PR maintenance: health degraded\n")
-    assert f"pr-maintenance --config {config_path} status" in reports[0][0]
-    assert str(coordinator.path.parent / "diagnostics") in reports[0][0]
+        assert result["paging_issue_codes"] == ["worker_transport_failures", "recovery_hold"]
+        assert delivered == []
+    assert coordinator.db.execute("SELECT COUNT(*) FROM reports").fetchone()[0] == 0
 
 
 @pytest.mark.parametrize("state", ["inspection_required", "deadline_exceeded", "publication_unknown"])
@@ -165,24 +324,58 @@ def test_pending_cancellation_does_not_hide_independent_attempt_failure(ledger, 
     assert result["issue_codes"] == [failure]
     assert result["attempt_issues"] == {failure: 1}
     assert result["held_attempts"] == 1 and result["pending_cancellations"] == 1
-    assert delivered
+    assert delivered == []
 
 
-def test_deadline_failure_survives_worker_cancellation_acknowledgement(ledger, monkeypatch, capsys):
-    config_path, coordinator, _, _ = ledger
+@pytest.mark.parametrize("terminal", [False, True])
+def test_deadline_failure_survives_worker_cancellation_acknowledgement(ledger, monkeypatch, capsys, terminal):
+    from pr_maintenance.service import Service
+
+    config_path, coordinator, outbox, at = ledger
     finished = add_attempt(coordinator)
-    coordinator.accept_status(finished, {"state": "noop", "quiescent": True, "publication_state": "not_published"})
+    prior = {"attempt_id": finished, "spec_hash": coordinator.attempt(finished)["spec_hash"],
+             "state": "noop", "quiescent": True, "publication_state": "not_published"}
+    coordinator.accept_status(finished, prior)
     attempt = coordinator.claim(100)["attempt_id"]
-    coordinator.accept_status(attempt, {"state": "running", "quiescent": False, "publication_state": "not_published"})
-    # Match the deadline pause recorded by a tick, then its next worker collection.
-    coordinator.db.execute("UPDATE workflows SET lifecycle_state='paused',paused_reason='deadline_exceeded; inspection required'")
-    coordinator.db.execute("UPDATE stages SET state='deadline_exceeded' WHERE active_attempt_id=?", (attempt,))
-    coordinator.accept_status(attempt, {"state": "cancel_requested", "quiescent": False, "publication_state": "not_published"})
+    running = {"attempt_id": attempt, "spec_hash": coordinator.attempt(attempt)["spec_hash"],
+               "state": "running", "quiescent": False, "publication_state": "not_published",
+               "started_at": at - coordinator.config["stage_deadline"] - 1}
+
+    class Worker:
+        status = running
+
+        def request(self, operation, *args, **kwargs):
+            if operation == "collect":
+                return {"ledger_id": "fixture", "attempts": [prior, self.status]}
+            assert operation == "cancel" and args == (attempt,)
+            self.status = running | {"state": "cancelled" if terminal else "cancel_requested",
+                                     "quiescent": terminal}
+            return self.status
+
+    monkeypatch.setattr(Service, "scan", lambda _: set())
+    coordinator.db.execute("INSERT INTO meta VALUES ('baseline_complete', '1')")
+    worker = Worker()
+    service = Service(coordinator, None, worker, outbox, now=lambda: at)
+    service.tick()
+    service.tick()
+    assert coordinator.attempt(attempt)["state"] == worker.status["state"]
     code, result, _ = health(config_path, monkeypatch, capsys)
     assert code == 1 and result["ready"] is False
     assert result["issue_codes"] == ["deadline_exceeded"]
     assert result["attempt_issues"] == {"deadline_exceeded": 1}
-    assert result["held_attempts"] == 1 and result["pending_cancellations"] == 1
+    assert result["held_attempts"] == 1 and result["pending_cancellations"] == int(not terminal)
+    code, result, notices = health(config_path, monkeypatch, capsys, monitor=True)
+    assert code == 0 and not result["paging_issue_codes"]
+    assert sum("exceeded its deadline" in notice and attempt in notice for notice in notices) == 1
+    assert health(config_path, monkeypatch, capsys, monitor=True)[2] == []
+    if terminal:
+        pull_request = coordinator.workflow(100)["pr"]
+        coordinator.observe(pull_request | {"draft": True})
+        coordinator.observe(pull_request | {"draft": False})
+        assert coordinator.claim(100) is None
+        assert health(config_path, monkeypatch, capsys)[1]["issue_codes"] == ["deadline_exceeded"]
+        coordinator.control("resume", 100, reason="Deadline inspected")
+        assert health(config_path, monkeypatch, capsys)[0] == 0
 
 
 @pytest.mark.parametrize("publication", ["unknown", "push_in_flight"])
@@ -230,34 +423,31 @@ def test_disabled_execution_or_ordinary_running_work_is_healthy(ledger, monkeypa
 def test_stale_tick_is_liveness_failure_not_invented_worker_failure(ledger, monkeypatch, capsys):
     config_path, coordinator, _, at = ledger
     coordinator.db.execute("UPDATE meta SET value=? WHERE key='last_tick'", (str(at - 1800),))
-    code, result, delivered = health(config_path, monkeypatch, capsys)
+    code, result, delivered = health(config_path, monkeypatch, capsys, monitor=True)
     assert code == 1 and result["healthy"] is False
     assert result["live"] is False and result["ready"] is True
     assert result["issue_codes"] == ["stale_tick"]
+    assert result["paging_issue_codes"] == ["stale_tick"]
     assert result["worker"]["last_contact"] is None
-    assert len(delivered) == 1
+    assert delivered == []
 
 
 def test_stale_pending_report_degrades_snapshot_even_if_delivery_then_succeeds(ledger, monkeypatch, capsys):
     config_path, coordinator, outbox, at = ledger
     outbox.enqueue("previous-report", None, "An existing private report")
     coordinator.db.execute("UPDATE reports SET created_at=?", (at - 1800,))
-    code, result, delivered = health(config_path, monkeypatch, capsys)
+    code, result, delivered = health(config_path, monkeypatch, capsys, monitor=True)
     assert code == 1 and result["live"] is True and result["ready"] is False
     assert result["issue_codes"] == ["stale_pending_reports"]
     assert result["reports"]["oldest_pending_age"] >= 1800
-    assert len(delivered) == 2
+    assert delivered == ["An existing private report"]
     assert outbox.status()["pending_reports"] == 0
 
 
-@pytest.mark.parametrize("degraded", [False, True])
-def test_health_returns_while_another_process_holds_tick_lock_without_sending(ledger, tmp_path, degraded):
+def test_monitor_enqueues_under_tick_operator_lock(ledger, tmp_path, monkeypatch, capsys):
     config_path, coordinator, outbox, _ = ledger
-    if degraded:
-        coordinator.db.execute("INSERT INTO meta VALUES ('worker_connect_failures', '106')")
-    outbox.enqueue("already-pending", None, "Retained report")
+    add_attempt(coordinator, "inspection_required")
     lock = Path(coordinator.path).with_suffix(".operator.lock")
-    marker = tmp_path / "sender-created"
     holder = subprocess.Popen([
         sys.executable, "-c",
         "import fcntl, sys; stream=open(sys.argv[1], 'a'); "
@@ -266,27 +456,10 @@ def test_health_returns_while_another_process_holds_tick_lock_without_sending(le
     ], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         assert holder.stdout.readline().strip() == "locked"
-        started = time.monotonic()
-        try:
-            completed = subprocess.run([
-                sys.executable, "-c",
-                "import sys; from pathlib import Path; from pr_maintenance import cli; "
-                "cli._sender=lambda config: Path(sys.argv[2]).write_text('unexpected sender'); "
-                "raise SystemExit(cli.main(['--config', sys.argv[1], 'health']))",
-                str(config_path), str(marker),
-            ], capture_output=True, text=True, timeout=2,
-                cwd=Path(__file__).resolve().parents[1])
-        except subprocess.TimeoutExpired:
-            pytest.fail("health waited more than two seconds for the tick operator lock")
-        elapsed = time.monotonic() - started
-        assert elapsed < 2
-        assert completed.stderr == ""
-        assert completed.returncode == int(degraded)
-        result = json.loads(completed.stdout)
-        assert result["healthy"] is not degraded
-        assert result["report_delivery"] == "skipped_operator_busy"
-        assert not marker.exists()
-        assert outbox.status()["pending_reports"] == 1
+        code, result, delivered = health(config_path, monkeypatch, capsys, monitor=True)
+        assert code == 0 and result["report_delivery"] == "attempted"
+        assert len(delivered) == 1 and "needs inspection" in delivered[0]
+        assert outbox.status()["pending_reports"] == 0
         assert coordinator.db.execute("SELECT COUNT(*) FROM reports").fetchone()[0] == 1
     finally:
         holder.communicate(timeout=2)
@@ -322,7 +495,7 @@ def test_slow_health_sender_does_not_block_tick_or_allow_a_second_sender(ledger,
             return send
 
         cli._sender = sender
-        raise SystemExit(cli.main(['--config', sys.argv[1], 'health']))
+        raise SystemExit(cli.main(['--config', sys.argv[1], 'health', '--monitor']))
     """)
     tick_script = textwrap.dedent("""
         import sys
@@ -374,7 +547,7 @@ def test_slow_health_sender_does_not_block_tick_or_allow_a_second_sender(ledger,
             sys.executable, "-c",
             "import sys; from pathlib import Path; from pr_maintenance import cli; "
             "cli._sender=lambda config: Path(sys.argv[2]).write_text('unexpected validation'); "
-            "raise SystemExit(cli.main(['--config', sys.argv[1], 'health']))",
+            "raise SystemExit(cli.main(['--config', sys.argv[1], 'health', '--monitor']))",
             str(config_path), str(duplicate),
         ], capture_output=True, text=True, timeout=2, cwd=root)
         assert second_health.returncode == 1, second_health.stderr
@@ -455,12 +628,12 @@ def test_health_notice_inspection_command_quotes_the_actual_config_path(ledger, 
     config_path, coordinator, _, at = ledger
     actual = config_path.with_name("coordinator's private $(config).json")
     config_path.rename(actual)
-    coordinator.db.execute("UPDATE meta SET value=? WHERE key='last_tick'", (str(at - 1800),))
-    code, result, delivered = health(actual, monkeypatch, capsys)
-    assert code == 1 and result["issue_codes"] == ["stale_tick"]
+    add_attempt(coordinator, "inspection_required")
+    code, result, delivered = health(actual, monkeypatch, capsys, monitor=True)
+    assert code == 0 and result["issue_codes"] == ["inspection_required"]
     command = next(line for line in delivered[0].splitlines() if line.startswith("pr-maintenance "))
     assert shlex.split(command) == ["pr-maintenance", "--config", str(actual), "status"]
-    assert "stale tick" in delivered[0]
+    assert "needs inspection" in delivered[0]
 
 
 @pytest.mark.parametrize("location", ["config", "database", "host"])
@@ -475,18 +648,20 @@ def test_health_survives_credential_shaped_inspection_metadata(tmp_path, monkeyp
     coordinator.enable(500)
     coordinator.db.execute("INSERT OR REPLACE INTO meta VALUES ('last_tick',?)",
                            (str(time.time() if healthy else time.time() - 1800),))
+    if not healthy:
+        add_attempt(coordinator, "inspection_required")
     coordinator.db.close()
 
-    code, result, delivered = health(config_path, monkeypatch, capsys)
+    code, result, delivered = health(config_path, monkeypatch, capsys, monitor=True)
 
     assert code == (0 if healthy else 1)
     assert result["healthy"] is healthy
-    assert result["issue_codes"] == ([] if healthy else ["stale_tick"])
+    assert result["issue_codes"] == ([] if healthy else ["stale_tick", "inspection_required"])
     assert token not in json.dumps(result) + "\n".join(delivered)
     if healthy:
         assert delivered == []
     else:
-        assert len(delivered) == 1 and "health degraded" in delivered[0]
+        assert len(delivered) == 1 and "needs inspection" in delivered[0]
         assert "Inspect private coordinator status and diagnostics" in delivered[0]
         if location != "host":
             assert "coordinator-test" in delivered[0]

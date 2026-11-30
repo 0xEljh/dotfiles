@@ -382,6 +382,42 @@ def test_lost_submit_ack_reconciles_same_attempt_without_resubmission(tmp_path):
     assert c.stages(100)[0]["state"] == "running"
 
 
+def test_transport_failures_accumulate_after_collection_until_whole_pass_succeeds(tmp_path, monkeypatch):
+    from pr_maintenance.transport import WorkerOffline
+
+    c = coordinator(tmp_path)
+    c.config["execution_enabled"] = True
+    c.db.execute("INSERT INTO meta VALUES ('baseline_complete', '1')")
+    spec = c.claim(100)
+    c.control("cancel", 100, reason="Operator takeover")
+    running = {"attempt_id": spec["attempt_id"], "spec_hash": digest(spec), "state": "running",
+               "quiescent": False, "publication_state": "not_published"}
+
+    class UnreliableCancellation(Worker):
+        unavailable = True
+
+        def request(self, operation, *args, **kwargs):
+            if operation == "collect":
+                return super().request(operation)
+            assert operation == "cancel" and args == (spec["attempt_id"],)
+            if self.unavailable:
+                raise WorkerOffline("cancellation lost transport")
+            return running | {"state": "cancelled", "quiescent": True}
+
+    worker = UnreliableCancellation([running])
+    monkeypatch.setattr(Service, "scan", lambda self: set())
+    for failures in range(1, 4):
+        Service(c, None, worker, Outbox(), now=lambda: 2000 + failures * 300).tick()
+        assert c.meta("worker_pass_failures") == str(failures)
+        assert float(c.meta("worker_retry_at")) == 2000 + failures * 300 + 15
+        assert c.workflow(100)["lifecycle_state"] == "cancel_requested"
+    worker.unavailable = False
+    Service(c, None, worker, Outbox(), now=lambda: 3200).tick()
+    assert c.meta("worker_connect_failures") is None and c.meta("worker_retry_at") is None
+    assert c.meta("worker_pass_failures") is None
+    assert c.workflow(100)["lifecycle_state"] == "cancelled"
+
+
 @pytest.mark.parametrize("worker_host", ["worker-test", "ghp_" + "Z" * 30])
 def test_offline_notice_survives_credential_shaped_worker_alias(tmp_path, worker_host):
     from pr_maintenance.reporting import Outbox as DurableOutbox

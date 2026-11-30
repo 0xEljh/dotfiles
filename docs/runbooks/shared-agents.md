@@ -98,6 +98,30 @@ On Linux, inspect `journalctl --user -u ai-agent-sync`. On macOS, inspect
 again. The watcher continues after failed syncs. If the watcher is unhealthy,
 disable it and use manual sync.
 
+### Check Claude Agent SDK model pins
+
+On hosts that enable shared agent sync through Home Manager, run
+`ai-agents-sync --check`. It checks the OpenCode agents this sync would install
+against the deployed Claude Agent SDK package's model IDs, variants, and allowed
+agent names. It exits nonzero on a mismatch and writes no files. The watcher
+reports the same diagnostics in its log, but still syncs the definitions.
+Standalone installations can pass the package's `agent-catalog.json` via
+`--claude-agent-catalog`.
+
+A passing check does not verify Claude login or the catalog loaded by a running
+T3 workspace. After switching generations, verify the model and variant there
+before retrying a failed reviewer.
+
+On `contents-may-differ`, the `ai-agent-sync-alert.timer` runs the same read-only
+validation about once a minute. It sends new, unresolved issues to the
+private Telegram chat used for disk alerts. It retries after delivery errors
+without interrupting sync. Repeated saves with the same issue do not send again.
+If the notifier observes a fix, a later recurrence can alert again. Issues
+that clear between checks may only appear in the sync log.
+
+Inspect delivery with `journalctl -u ai-agent-sync-alert.service`. Inspect the
+validation details with `journalctl --user -u ai-agent-sync.service`.
+
 Disabling installation stops synchronization but does not uninstall existing
 agents. Legacy activation preserves real agent directories, including host-local
 files. Remove unwanted owned links yourself if you also want to uninstall them.

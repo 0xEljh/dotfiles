@@ -6,7 +6,11 @@
 }:
 let
   cfg = config.aiTools.sharedAgents;
-  package = pkgs.callPackage ../../packages/ai-agent-sync { };
+  claudeAgent = pkgs.callPackage ../../packages/opencode-claude-agent { };
+  package = pkgs.callPackage ../../packages/ai-agent-sync {
+    claudeAgentCatalog = "${claudeAgent}/lib/opencode-claude-agent/agent-catalog.json";
+    inherit (cfg) sourceRoot;
+  };
   command = [
     "${package}/bin/ai-agents-sync"
     "--source-root"

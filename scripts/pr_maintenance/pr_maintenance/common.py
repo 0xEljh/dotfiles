@@ -46,9 +46,8 @@ def database(path: str | Path, *, timeout: float = 30) -> sqlite3.Connection:
             connection.execute("PRAGMA journal_mode=WAL")
             break
         except sqlite3.OperationalError as error:
-            code = getattr(error, "sqlite_errorcode", 0) & 0xFF
             remaining = deadline - time.monotonic()
-            if code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) or remaining <= 0:
+            if not sqlite_busy(error) or remaining <= 0:
                 connection.close()
                 raise
             time.sleep(min(0.01, remaining))
@@ -56,6 +55,10 @@ def database(path: str | Path, *, timeout: float = 30) -> sqlite3.Connection:
     connection.execute("PRAGMA foreign_keys=ON")
     connection.execute("PRAGMA synchronous=FULL")
     return connection
+
+
+def sqlite_busy(error: sqlite3.OperationalError) -> bool:
+    return (getattr(error, "sqlite_errorcode", 0) & 0xFF) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
 
 
 @contextlib.contextmanager

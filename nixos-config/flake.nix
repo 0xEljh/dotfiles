@@ -121,6 +121,16 @@
       # uncommitted edits are picked up; $PWD is the fallback when bootstrapping
       # a host whose home-manager generation does not exist yet.
       mkNixosApps = system: let pkgs = nixpkgs.legacyPackages.${system}; in {
+        # Runs in WSL; the resulting Windows shortcut does not need WSL.
+        "persona-start-menu" = mkShellApp system "persona-start-menu" [ pkgs.glibc.bin pkgs.coreutils ] ''
+          powershell=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
+          if [[ ! -x "$powershell" ]]; then
+            echo 'Run persona-start-menu in WSL with the Windows C: drive mounted at /mnt/c.' >&2
+            exit 1
+          fi
+          encoded=$(iconv -f UTF-8 -t UTF-16LE ${./apps/x86_64-linux/persona-start-menu.ps1} | base64 -w 0)
+          exec "$powershell" -NoLogo -NoProfile -NonInteractive -EncodedCommand "$encoded" </dev/null
+        '';
         # --out-link into a temp dir: `nh os build` otherwise drops a `result`
         # symlink in $PWD, and `nixos-config/result` is a tracked file, so a
         # plain build would dirty the working tree every run. No `exec` here —
@@ -164,6 +174,8 @@
         mermaid-check = nixpkgs.legacyPackages.${system}.callPackage ./packages/mermaid-check { };
         opencode-v2 = nixpkgs.legacyPackages.${system}.callPackage ./packages/opencode-v2 { };
         ai-agent-sync = nixpkgs.legacyPackages.${system}.callPackage ./packages/ai-agent-sync { };
+      } // nixpkgs.lib.optionalAttrs (system == "aarch64-darwin") {
+        persona-launcher = nixpkgs.legacyPackages.${system}.callPackage ./packages/persona-launcher { };
       });
 
       apps =

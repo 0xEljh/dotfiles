@@ -1,8 +1,10 @@
 """Install shared OpenCode/Claude agents and export standalone Codex TOML."""
 
 import argparse
+from contextlib import redirect_stdout
 from dataclasses import dataclass, field
 import fcntl
+import json
 import os
 from pathlib import Path
 import re
@@ -72,7 +74,10 @@ class UniqueLoader(yaml.SafeLoader):
 
 
 def markdown(path, *, required=True):
-    text = path.read_text(encoding="utf-8")
+    return parse_markdown(path.read_text(encoding="utf-8"), path, required=required)
+
+
+def parse_markdown(text, path, *, required=True):
     match = re.fullmatch(
         r"---\r?\n(.*?)^---[ \t]*(?:\r?\n|$)(.*)",
         text,
@@ -265,6 +270,7 @@ class Installation:
     migrate: bool = False
     links: dict = field(default_factory=dict)
     contents: dict = field(default_factory=dict)
+    native_metadata: dict = field(default_factory=dict)
     stale_links: list = field(default_factory=list)
     stale_generated: list = field(default_factory=list)
 
@@ -320,7 +326,12 @@ def plan_installation(source_root, home, rendered):
         suffix = ".toml" if harness == "codex" else ".md"
         for path in files(source, suffix) if destination is not None else []:
             relative = path.relative_to(source)
-            register(relative, native_identity(path, relative, harness), path)
+            if harness == "opencode":
+                plan.native_metadata[relative], _ = markdown(path, required=False)
+                identity = relative.with_suffix("").as_posix()
+            else:
+                identity = native_identity(path, relative, harness)
+            register(relative, identity, path)
             plan.links[relative] = path
 
         if destination is not None and not plan.migrate:
@@ -475,7 +486,121 @@ def seed_native(source_root, home):
             print(f"Warning: agent source not found: {source}", file=sys.stderr)
 
 
-def sync(source_root, home, *, seed_only=False):
+def unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key!r}")
+        result[key] = value
+    return result
+
+
+def validate_claude_agents(plans, catalog_path):
+    """Check the proposed OpenCode definitions against the installed SDK package."""
+    try:
+        catalog = json.loads(
+            catalog_path.read_text(encoding="utf-8"),
+            object_pairs_hook=unique_json_object,
+        )
+        models, variants, agents = [
+            catalog[key] for key in ("models", "variants", "agents")
+        ]
+        if any(
+            not isinstance(items, list)
+            or not all(isinstance(item, str) for item in items)
+            for items in (models, variants, agents)
+        ):
+            raise ValueError("expected arrays of strings")
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+        print(
+            f"Claude Agent validation unavailable: {catalog_path}: {error}",
+            file=sys.stderr,
+        )
+        return [("catalog", "-", "catalog_unavailable")]
+
+    plan = next(plan for plan in plans if plan.harness == "opencode")
+    issues = []
+    for relative, target in plan.links.items():
+        name = relative.with_suffix("").as_posix()
+        if relative in plan.contents:
+            metadata, _ = parse_markdown(plan.contents[relative], target)
+        else:
+            metadata = plan.native_metadata[relative]
+        if metadata.get("disabled") is True:
+            continue
+
+        selection = metadata.get("model")
+        if isinstance(selection, str):
+            route, fragment, variant = selection.partition("#")
+            provider, _, model = route.partition("/")
+            legacy = metadata.get("variant")
+            if not fragment:
+                variant = (
+                    legacy
+                    if isinstance(legacy, str) and legacy and "#" not in legacy
+                    else None
+                )
+        elif isinstance(selection, dict):
+            provider = selection.get("providerID")
+            model = selection.get("model")
+            variant = selection.get("variant")
+        else:
+            provider = model = variant = None
+
+        problems = []
+        if provider == "claude-agent":
+            if model not in models:
+                problems.append(
+                    (
+                        "model_unavailable",
+                        f"model unavailable; installed models: {', '.join(models)}",
+                    )
+                )
+            if variant is not None and variant not in variants:
+                problems.append(
+                    (
+                        "variant_unavailable",
+                        f"variant unavailable; installed variants: {', '.join(variants)}",
+                    )
+                )
+            if name not in agents:
+                problems.append(
+                    (
+                        "agent_not_allowed",
+                        "agent not allowed by the installed SDK plugin",
+                    )
+                )
+        elif name in agents:
+            problems.append(
+                (
+                    "wrong_provider",
+                    "agent requires claude-agent in the installed SDK plugin",
+                )
+            )
+
+        if problems:
+            requested = (
+                f"{provider}/{model}"
+                if provider and model
+                else "inherited or invalid model"
+            )
+            if variant is not None:
+                requested += f"#{variant}"
+            print(
+                f"Claude Agent validation: {name!r} requests {requested!r}: {'; '.join(detail for _, detail in problems)}",
+                file=sys.stderr,
+            )
+            issues.extend((name, requested, code) for code, _ in problems)
+    return sorted(issues)
+
+
+def build_plan(source_root, home):
+    return plan_installation(
+        source_root, home, render_shared(source_root / "shared/agents")
+    )
+
+
+def sync(source_root, home, *, seed_only=False, catalog=None):
     lock_directory = home / ".local/share/ai-tools/agents"
     real_parents(lock_directory, home)
     lock_directory.mkdir(parents=True, exist_ok=True)
@@ -486,8 +611,9 @@ def sync(source_root, home, *, seed_only=False):
         if seed_only:
             seed_native(source_root, home)
         else:
-            rendered = render_shared(source_root / "shared/agents")
-            plans = plan_installation(source_root, home, rendered)
+            plans = build_plan(source_root, home)
+            if catalog is not None:
+                validate_claude_agents(plans, catalog)
             install(plans)
     if seed_only:
         print("Native agent seeding complete; shared sync disabled")
@@ -498,7 +624,7 @@ def sync(source_root, home, *, seed_only=False):
     )
 
 
-def watch(source_root, home):
+def watch(source_root, home, catalog):
     executable = shutil.which("watchexec")
     if not executable:
         raise SyncError(
@@ -544,6 +670,8 @@ def watch(source_root, home):
             str(home),
         ]
     )
+    if catalog is not None:
+        command.extend(["--claude-agent-catalog", str(catalog)])
     # Watchexec runs once at startup and survives child errors by default.
     os.execv(executable, command)
 
@@ -561,7 +689,22 @@ def main():
         default=Path.home(),
         help="installation home (default: current user's home)",
     )
+    parser.add_argument(
+        "--claude-agent-catalog",
+        type=Path,
+        help="installed Claude Agent SDK catalog used to validate OpenCode agent pins",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="emit structured validation results (requires --check)",
+    )
     action = parser.add_mutually_exclusive_group()
+    action.add_argument(
+        "--check",
+        action="store_true",
+        help="check the installation plan and Claude Agent pins without writing files",
+    )
     action.add_argument(
         "--watch",
         action="store_true",
@@ -573,6 +716,8 @@ def main():
         help="seed missing legacy directory links under the sync lock; preserve existing entries",
     )
     args = parser.parse_args()
+    if args.json and not args.check:
+        parser.error("--json requires --check")
     # Legacy activation uses the authored checkout spelling, including aliases.
     # Keep ownership and exact directory-link migration in that same namespace.
     source = Path(
@@ -582,9 +727,22 @@ def main():
     )
     home = args.home.expanduser().resolve()
     try:
+        catalog = args.claude_agent_catalog
+        if args.check:
+            if catalog is None:
+                raise SyncError(
+                    "--check requires an installed Claude Agent catalog (--claude-agent-catalog)"
+                )
+            if args.json:
+                with redirect_stdout(sys.stderr):
+                    issues = validate_claude_agents(build_plan(source, home), catalog)
+                print(json.dumps(issues))
+            else:
+                issues = validate_claude_agents(build_plan(source, home), catalog)
+            return 1 if issues else 0
         if args.watch:
-            return watch(source, home)
-        sync(source, home, seed_only=args.seed_native)
+            return watch(source, home, catalog)
+        sync(source, home, seed_only=args.seed_native, catalog=catalog)
     except (SyncError, OSError, UnicodeError, RecursionError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

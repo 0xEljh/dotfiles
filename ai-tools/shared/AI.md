@@ -117,6 +117,14 @@ subagents and check on them periodically when they are long running (e.g. every
 Whenever you are about to seek permission on reversible work, don't: proceed on
 that work, present the results, and let the user course-correct it in post.
 
+When PR delivery is in scope, push the intended changes to the private
+repository and open a draft PR without asking for separate approval. Honor
+explicit publication restrictions. Publish the draft even if checks are
+missing, failing, or inconclusive. Record those gaps and the next steps in the
+PR body, then return the URL so follow-up work has a place to start. Leave the PR
+in draft. Publishing it does not authorize marking it ready, merging, or
+deploying.
+
 If potential solution space is tractable, consider forking out and having
 subagents cover alternative solutions before resolving them; this is preferably
 to pre-emptively asking the user for a choice. The user would also benefit from

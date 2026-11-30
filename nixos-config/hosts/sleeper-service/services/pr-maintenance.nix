@@ -193,7 +193,7 @@ in
             # A separate unit can detect stale ticks/outbox even when dispatch fails.
             pr-maintenance-health = lib.recursiveUpdate service {
               description = "Independent PR maintenance liveness and report-outbox check";
-              serviceConfig.ExecStart = "${maintenancePackage}/bin/pr-maintenance --config ${configFile} health";
+              serviceConfig.ExecStart = "${maintenancePackage}/bin/pr-maintenance --config ${configFile} health --monitor";
             };
           };
 

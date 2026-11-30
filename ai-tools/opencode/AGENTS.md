@@ -37,26 +37,35 @@ Escalate non-trivial decisions to me using the `question` tool.
 Finally, before publishing a design doc (this isn't always necessary for
 research or other notes), call the `readability` agent on it.
 
-## Implementation Review
+## Acceptance verification
 
-Before static implementation review, run independent consumer-level acceptance:
+Run `acceptance-user` by default when a change affects a task someone performs
+through a supported interface, including single-action fixes. Run it even if
+static review is skipped, and whenever requested.
+
+Once the target is runnable, give `acceptance-user` one realistic goal to start
+with, not a script. Report the result or why an applicable run did not happen.
+
+For the behavior changes listed under Implementation Review, run these checks
+by default before static review:
 
 - `acceptance-contract`: black-box checks of the supplied acceptance criteria.
 - `acceptance-redteam`: source-informed attempts to break the intended
   guarantees.
-- `acceptance-user`: black-box task completion without prescribed steps. Add it
-  for multi-step workflows, onboarding, and integrations, or when requested.
 
-Use the contract verifier and adversary by default for the behavior changes
-listed below. Give black-box agents requirements, public docs, and a runnable
-target, not source, diffs, implementer explanations, or other agents' reports.
-Give the task-based user a goal rather than an acceptance script. Keep reports
-independent until completion, include them in the static-review packet, and
-rerun acceptance against the final target after fixes. Prefer isolated or
-disposable environments and complete teardown and cleanup.
+Give black-box agents requirements, public docs, and a runnable target, not
+source, diffs, implementer explanations, or other agents' reports. Keep reports
+independent until completion. Include them in the static-review packet when
+there is one, and rerun acceptance against the final target after fixes. Prefer
+isolated or disposable environments and complete teardown and cleanup.
 
-After implementation and verification, run
-`implementation-reviewer`/`implementation-reviewer-heavy`.
+## Implementation Review
+
+After implementation and verification, when static review is required, run
+`implementation-reviewer`, `implementation-reviewer-heavy`, or both as usual.
+Run `implementation-reviewer-glm` in parallel with the selected reviewers.
+Give each reviewer the same complete review packet. Keep their reports
+independent until all reviews finish.
 
 Use heavy and multiple reviewers liberally for:
 

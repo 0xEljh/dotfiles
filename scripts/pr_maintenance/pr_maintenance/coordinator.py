@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import sqlite3
 import time
 import uuid
 from datetime import datetime
@@ -12,6 +13,7 @@ from .common import Blocked, STAGES, TERMINAL, canonical, database, digest, priv
 
 
 SCOPE_PAUSE = "outside configured immutable ID scope"
+DEADLINE_PAUSE = "deadline_exceeded; inspection required"
 
 
 def timestamp(value) -> float:
@@ -33,10 +35,15 @@ def identity(pr: dict) -> tuple:
 
 
 class Coordinator:
-    def __init__(self, path: str | Path, config: dict, now=time.time, *, connection_timeout=30):
+    def __init__(self, path: str | Path, config: dict, now=time.time, *, connection_timeout=30, readonly=False):
         self.path = Path(path)
-        self.db = database(path, timeout=connection_timeout)
         self.config, self.now = config, now
+        if readonly:
+            self.db = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True,
+                                      isolation_level=None, timeout=connection_timeout)
+            self.db.row_factory = sqlite3.Row
+            return
+        self.db = database(path, timeout=connection_timeout)
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS workflows (
@@ -199,12 +206,13 @@ class Coordinator:
             elif state in {"cancel_requested", "cancelled", "completed", "baselined_excluded"}:
                 pass
             elif pr.get("draft", False):
-                if reason != SCOPE_PAUSE:
+                # Ready can undo a draft pause, not an existing inspection or
+                # operator pause. Draft still revokes outstanding authorization.
+                if state != "paused":
                     state, reason = ("waiting_draft" if eligible is None else "paused"), "draft"
             else:
                 if eligible is None:
-                    if existing and (existing["lifecycle_state"] == "waiting_draft" or
-                                     (reason == SCOPE_PAUSE and existing["pr"].get("draft"))):
+                    if existing and existing["pr"].get("draft"):
                         ready_event = self.db.execute("SELECT received_at FROM ready_observations WHERE pr_id=?", (pr["id"],)).fetchone()
                         eligible = ready_event[0] if ready_event else at
                     elif timestamp(pr["created_at"]) >= float(self.meta("enabled_at")):
@@ -470,6 +478,7 @@ class Coordinator:
                 self.db.execute("UPDATE workflows SET lifecycle_state='active',paused_reason=NULL WHERE pr_id=?", (pr_id,))
             else:
                 raise Blocked("unknown control action")
+            self.db.execute("DELETE FROM meta WHERE key=?", (f"deadline_pause:{pr_id}",))
             self.db.execute("INSERT INTO audit(at,action,pr_id,stage,reason) VALUES (?,?,?,?,?)",
                             (self.now(), action, pr_id, stage, reason))
 
