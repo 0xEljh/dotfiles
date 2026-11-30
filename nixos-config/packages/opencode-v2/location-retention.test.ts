@@ -26,7 +26,6 @@ import { Document, Info } from "@opencode/schema/config"
 import { ConfigExperimental } from "@opencode/schema/config/experimental"
 import { testEffect } from "./lib/effect"
 
-// Exercise the global-config timeout through the upstream per-location Config service.
 const idleTTL = Duration.fromInputUnsafe("16 hours")
 const margin = Duration.fromInputUnsafe("2 minutes")
 const cleanup = Duration.sum(idleTTL, margin)
@@ -113,7 +112,6 @@ describe("location retention", () => {
         expect(interrupted).toEqual([])
         expect((yield* forms.list()).map((form) => form.id)).toEqual(pending ? [pending.id] : [])
       }
-      // The idle sibling expires while the occupied location remains usable.
       expect(Array.from(yield* RcMap.keys(map.rcMap))).toEqual([ref])
       if (stop) expect(yield* execution.interrupt(sessionID)).toBe(true)
       else if (pending) yield* forms.reply({ id: pending.id, answer: { answer: "continue" } })

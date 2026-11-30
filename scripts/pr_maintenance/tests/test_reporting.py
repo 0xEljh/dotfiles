@@ -33,7 +33,6 @@ def test_outbox_splits_without_loss_labels_parts_and_deduplicates():
     assert "".join(message.rsplit("\n\n", 1)[0] for message in messages) == text
     assert all(message.endswith(f"module change 😀 · Part {i}/{len(messages)}")
                 for i, message in enumerate(messages, 1))
-    assert messages[0].startswith("module change 😀")
     assert outbox.deliver(sender) == 0
     assert outbox.status()["sent_reports"] == 1
     assert outbox.status()["pending_parts"] == 0

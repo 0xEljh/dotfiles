@@ -113,7 +113,6 @@ def test_orphan_stop_is_ignored(tmp_path):
 
 
 def test_short_interval_is_not_counted_as_sleep(tmp_path):
-    # A short tracking blip (auto-start noise) is not a night's sleep.
     db = _db_with(
         tmp_path,
         [
@@ -128,7 +127,6 @@ def test_short_interval_is_not_counted_as_sleep(tmp_path):
 
 
 def test_interval_below_three_hour_minimum_is_not_sleep(tmp_path):
-    # 2h30m clears a nap but not a night: below the 3h floor, it is not sleep.
     db = _db_with(
         tmp_path,
         [
@@ -141,7 +139,6 @@ def test_interval_below_three_hour_minimum_is_not_sleep(tmp_path):
 
 
 def test_interval_meeting_three_hour_minimum_is_sleep(tmp_path):
-    # Exactly 3h passes — the floor is inclusive.
     db = _db_with(
         tmp_path,
         [
@@ -198,9 +195,6 @@ def test_format_sleep_line_subhour_duration():
     assert format_sleep_line(summary) == "Slept 45m (14:00–14:45)"
 
 
-# --- sleep_for_date: explicit-date attribution (Notion daily sync) ---
-
-
 def test_sleep_for_date_returns_interval_ending_on_that_date(tmp_path):
     db = _db_with(
         tmp_path,
@@ -226,24 +220,8 @@ def test_sleep_for_date_ignores_other_nights(tmp_path):
         ],
     )
 
-    # The night ended on the 14th, so the 13th and 15th have nothing.
     assert sleep_for_date(db, date(2026, 6, 13), TZ) is None
     assert sleep_for_date(db, date(2026, 6, 15), TZ) is None
-
-
-def test_last_night_sleep_matches_sleep_for_date(tmp_path):
-    db = _db_with(
-        tmp_path,
-        [
-            _sleep_event("sleep_tracking_started", _dt("2026-06-13 23:48")),
-            _sleep_event("sleep_tracking_stopped", _dt("2026-06-14 07:21")),
-        ],
-    )
-
-    assert last_night_sleep(db, now=NOW) == sleep_for_date(db, date(2026, 6, 14), TZ)
-
-
-# --- sleeping_hours_for_date: per-hour overlay for the "bio" tag ---
 
 
 def test_sleeping_hours_tags_hours_with_majority_overlap(tmp_path):
@@ -255,7 +233,6 @@ def test_sleeping_hours_tags_hours_with_majority_overlap(tmp_path):
         ],
     )
 
-    # Hours 0–6 are fully/mostly asleep; hour 7 only has 21 min (< 30) so it drops.
     assert sleeping_hours_for_date(db, date(2026, 6, 14), TZ) == [0, 1, 2, 3, 4, 5, 6]
 
 

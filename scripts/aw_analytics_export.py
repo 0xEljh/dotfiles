@@ -3,26 +3,6 @@
 # dependencies = []
 # ///
 
-"""
-ActivityWatch Analytics Export
-
-Generates aggregated analytics at three granularity levels:
-- Daily (last 30 days)
-- Weekly (last 4 weeks)
-- Monthly (last 1 month)
-
-Outputs a single JSON file with:
-- Dev tooling usage breakdown (proportions)
-- AI chat usage breakdown
-- Planning vs Development ratio
-- Top apps and total time
-- Phone foreground app usage from the telegram bot reducer
-
-Usage:
-  uv run aw_analytics_export.py
-  uv run aw_analytics_export.py --output ~/digital-garden/data/aw_analytics.json
-"""
-
 import os
 import json
 import glob
@@ -58,19 +38,11 @@ from aw_common import (
 
 DEFAULT_OUTPUT_DIR = Path.home() / "digital-garden" / "data"
 
-# ============================================================================
-# Data Loading
-# ============================================================================
-
 
 def load_aw_data_for_date_range(start_date: date, end_date: date) -> dict[date, dict]:
-    """
-    Load ActivityWatch data for a date range.
-    Returns: {date: {bucket_name: [events]}}
-    """
     data_by_date: dict[date, dict] = defaultdict(lambda: defaultdict(list))
 
-    # Generate list of file dates to load (with buffer for timezone issues)
+    # Recording hosts can name their exports in a different timezone.
     current = start_date - timedelta(days=1)
     end = end_date + timedelta(days=1)
     file_dates = set()
@@ -78,7 +50,6 @@ def load_aw_data_for_date_range(start_date: date, end_date: date) -> dict[date, 
         file_dates.add(current.strftime("%Y-%m-%d"))
         current += timedelta(days=1)
 
-    # Load all matching files
     for file_date in file_dates:
         pattern = os.path.join(AW_DATA_DIR, f"aw_*_{file_date}.json")
         files = glob.glob(pattern)
@@ -108,7 +79,6 @@ def load_aw_data_for_date_range(start_date: date, end_date: date) -> dict[date, 
 def load_phone_hours_for_date_range(
     start_date: date, end_date: date
 ) -> dict[date, dict[int, dict[str, float]]]:
-    """Load phone foreground app usage for every date in the requested range."""
     data_by_date = {}
     current = start_date
     while current <= end_date:
@@ -120,7 +90,6 @@ def load_phone_hours_for_date_range(
 
 
 def build_data_quality(all_data: dict, phone_data: dict, today: date) -> dict:
-    """Summarise source freshness so stale desktop data is visible downstream."""
     latest_desktop_date = max(all_data.keys()) if all_data else None
     latest_phone_date = max(phone_data.keys()) if phone_data else None
     warnings = []
@@ -155,29 +124,13 @@ def build_data_quality(all_data: dict, phone_data: dict, today: date) -> dict:
     }
 
 
-# ============================================================================
-# Aggregation Functions
-# ============================================================================
-
-
 def aggregate_day_data(day_data: dict, phone_hours: dict | None = None) -> dict:
-    """
-    Aggregate a single day's ActivityWatch data.
-
-    Returns dict with:
-    - dev_tools: {tool_name: seconds}
-    - ai_chats: {site_name: seconds}
-    - planning_apps: {app_name: seconds}
-    - top_apps: {app_name: seconds}
-    - totals: {dev_time, planning_time, ai_chat_time, active_time}
-    """
     phone_hours = phone_hours or {}
     dev_tools = defaultdict(float)
     ai_chats = defaultdict(float)
     planning_apps = defaultdict(float)
     all_apps = defaultdict(float)
 
-    # Collect AFK events from all AFK buckets (per host)
     afk_events_by_host = defaultdict(list)
     for bucket_name, events in day_data.items():
         if "watcher-afk" in bucket_name:
@@ -187,7 +140,6 @@ def aggregate_day_data(day_data: dict, phone_hours: dict | None = None) -> dict:
 
     not_afk_periods_by_host = build_not_afk_periods_by_host(afk_events_by_host)
 
-    # Collect and filter window events
     window_events = []
     for bucket_name, events in day_data.items():
         if "watcher-window" in bucket_name:
@@ -195,7 +147,6 @@ def aggregate_day_data(day_data: dict, phone_hours: dict | None = None) -> dict:
 
     window_events = filter_events_by_afk(window_events, not_afk_periods_by_host)
 
-    # Process filtered window events
     for event in window_events:
         app_raw = event.get("data", {}).get("app", "")
         app = normalize_app_name(app_raw)
@@ -205,10 +156,8 @@ def aggregate_day_data(day_data: dict, phone_hours: dict | None = None) -> dict:
         if duration <= 0 or app in EXCLUDED_APPS:
             continue
 
-        # Track all apps
         all_apps[app] += duration
 
-        # Dev tools detection
         if app in TERMINAL_APPS:
             detected_tool = detect_terminal_tool(title)
             if detected_tool:
@@ -218,18 +167,14 @@ def aggregate_day_data(day_data: dict, phone_hours: dict | None = None) -> dict:
         elif app in CODING_APPS:
             dev_tools[coding_app_display_name(app)] += duration
 
-        # Planning apps detection
         if app in PLANNING_APPS:
             planning_apps[app.title()] += duration
 
-        # AI Chat desktop apps detection
         if app in AI_CHAT_APPS:
             display_name = ai_chat_app_display_name(app)
             ai_chats[display_name] += duration
-            # AI chats also count as planning
             planning_apps[display_name] += duration
 
-    # Collect and filter web events
     web_events = []
     for bucket_name, events in day_data.items():
         if "watcher-web" in bucket_name:
@@ -237,7 +182,6 @@ def aggregate_day_data(day_data: dict, phone_hours: dict | None = None) -> dict:
 
     web_events = filter_events_by_afk(web_events, not_afk_periods_by_host)
 
-    # Process filtered web events for AI chat, planning, and dev tool sites
     for event in web_events:
         url = event.get("data", {}).get("url", "")
         title = event.get("data", {}).get("title", "")
@@ -250,7 +194,6 @@ def aggregate_day_data(day_data: dict, phone_hours: dict | None = None) -> dict:
         ai_name = match_ai_chat_site(hostname)
         if ai_name:
             ai_chats[ai_name] += duration
-            # AI chats also count as planning
             planning_apps[ai_name] += duration
 
         planning_site_name = get_planning_site_name(url)
@@ -261,8 +204,7 @@ def aggregate_day_data(day_data: dict, phone_hours: dict | None = None) -> dict:
         if dev_tool_name:
             dev_tools[dev_tool_name] += duration
 
-    # Process phone foreground app usage. Phone time is device-time, so it is
-    # additive with desktop time just like multiple desktop hosts are additive.
+    # Device-time is additive even when phone and desktop use overlap.
     for apps in phone_hours.values():
         for phone_app, seconds in apps.items():
             duration = seconds or 0
@@ -282,7 +224,6 @@ def aggregate_day_data(day_data: dict, phone_hours: dict | None = None) -> dict:
             if app in AI_CHAT_APPS or app in PHONE_PLANNING_APPS:
                 ai_chats[ai_chat_app_display_name(app)] += duration
 
-    # Calculate totals
     dev_time = sum(dev_tools.values())
     planning_time = sum(planning_apps.values())
     ai_chat_time = sum(ai_chats.values())
@@ -303,7 +244,6 @@ def aggregate_day_data(day_data: dict, phone_hours: dict | None = None) -> dict:
 
 
 def merge_aggregates(aggregates: list[dict]) -> dict:
-    """Merge multiple day aggregates into one."""
     merged = {
         "dev_tools": defaultdict(float),
         "ai_chats": defaultdict(float),
@@ -338,13 +278,7 @@ def merge_aggregates(aggregates: list[dict]) -> dict:
     }
 
 
-# ============================================================================
-# Report Generation
-# ============================================================================
-
-
 def calculate_proportions(time_dict: dict) -> list[dict]:
-    """Calculate proportions for a time breakdown dict."""
     total = sum(time_dict.values())
     if total == 0:
         return []
@@ -371,10 +305,8 @@ def generate_report(
     start_date: date,
     end_date: date,
 ) -> dict:
-    """Generate a structured report from an aggregate."""
     totals = aggregate["totals"]
 
-    # Calculate planning vs dev ratio
     dev_time = totals["dev_time"]
     planning_time = totals["planning_time"]
     total_focused = dev_time + planning_time
@@ -427,16 +359,13 @@ def generate_report(
 
 
 def get_week_bounds(d: date) -> tuple[date, date]:
-    """Get Monday-Sunday bounds for the week containing date d."""
     monday = d - timedelta(days=d.weekday())
     sunday = monday + timedelta(days=6)
     return monday, sunday
 
 
 def get_month_bounds(d: date) -> tuple[date, date]:
-    """Get first and last day of the month containing date d."""
     first = d.replace(day=1)
-    # Last day: go to next month, subtract 1 day
     if d.month == 12:
         last = d.replace(year=d.year + 1, month=1, day=1) - timedelta(days=1)
     else:
@@ -445,24 +374,11 @@ def get_month_bounds(d: date) -> tuple[date, date]:
 
 
 def generate_all_reports(lookback_days: int = 30) -> dict:
-    """
-    Generate all reports for the specified lookback period.
-
-    Returns:
-    {
-        'generated_at': ISO timestamp,
-        'timezone': timezone name,
-        'daily': [list of daily reports],
-        'weekly': [list of weekly reports],
-        'monthly': [list of monthly reports],
-    }
-    """
     today = datetime.now(TARGET_TZ).date()
     start_date = today - timedelta(days=lookback_days - 1)
 
     print(f"Loading data from {start_date} to {today}...")
 
-    # Load all data for the period
     all_data = load_aw_data_for_date_range(start_date, today)
     print(f"Loaded data for {len(all_data)} days")
 
@@ -473,21 +389,19 @@ def generate_all_reports(lookback_days: int = 30) -> dict:
     for warning in data_quality["warnings"]:
         print(f"WARNING: {warning}")
 
-    # Generate daily aggregates
     daily_aggregates = {}
     for d in sorted(set(all_data.keys()) | set(phone_data.keys())):
         daily_aggregates[d] = aggregate_day_data(
             all_data.get(d, {}), phone_hours=phone_data.get(d, {})
         )
 
-    # Generate daily reports
     daily_reports = []
     current = start_date
     while current <= today:
         if current in daily_aggregates:
             agg = daily_aggregates[current]
         else:
-            agg = aggregate_day_data({})  # Empty day
+            agg = aggregate_day_data({})
 
         report = generate_report(
             agg,
@@ -499,7 +413,6 @@ def generate_all_reports(lookback_days: int = 30) -> dict:
         daily_reports.append(report)
         current += timedelta(days=1)
 
-    # Generate weekly reports (last 4 complete weeks + current partial week)
     weekly_reports = []
     seen_weeks = set()
     current = today
@@ -512,11 +425,9 @@ def generate_all_reports(lookback_days: int = 30) -> dict:
         if week_key not in seen_weeks:
             seen_weeks.add(week_key)
 
-            # Clamp to our data range
             effective_start = max(week_start, start_date)
             effective_end = min(week_end, today)
 
-            # Gather daily aggregates for this week
             week_aggs = []
             d = effective_start
             while d <= effective_end:
@@ -539,10 +450,8 @@ def generate_all_reports(lookback_days: int = 30) -> dict:
 
         current -= timedelta(days=7)
 
-    # Sort weekly reports by start date
     weekly_reports.sort(key=lambda r: r["period"]["start_date"])
 
-    # Generate monthly report (current month with available data)
     month_start, month_end = get_month_bounds(today)
     effective_start = max(month_start, start_date)
     effective_end = min(month_end, today)
@@ -575,11 +484,6 @@ def generate_all_reports(lookback_days: int = 30) -> dict:
         "weekly": weekly_reports,
         "monthly": monthly_reports,
     }
-
-
-# ============================================================================
-# Main
-# ============================================================================
 
 
 def main():
@@ -638,7 +542,6 @@ Examples:
     print(f"  Monthly: {len(reports['monthly'])} reports")
     print(f"\nSaved to: {output_path}")
 
-    # Quick stats from monthly report
     if reports["monthly"]:
         m = reports["monthly"][0]
         print(f"\n--- This Month Summary ({m['period']['label']}) ---")

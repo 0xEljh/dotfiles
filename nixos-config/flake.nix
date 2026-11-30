@@ -39,8 +39,7 @@
       url = "github:dmtrKovalenko/fff";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # Prebuilt nix-index database, so `, <cmd>` (comma) works without the
-    # hours-long local index build.
+    # Avoid the hours-long index build for `, <cmd>` (comma).
     nix-index-database = {
       url = "github:nix-community/nix-index-database";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -104,10 +103,7 @@
         "rollback" = mkApp "rollback" system;
       };
 
-      # Hermetic app wrapper. Unlike `mkApp`, which execs a checked-in script
-      # (and so needs `chmod +x` plus whatever the ambient PATH happens to
-      # provide), the tool closure is pinned here — these work on a host that
-      # has not rebuilt yet.
+      # Bootstrap apps must work before the first host rebuild.
       mkShellApp = system: name: runtimeInputs: text: {
         type = "app";
         program = nixpkgs.lib.getExe (
@@ -117,9 +113,7 @@
         );
       };
 
-      # NH_FLAKE (set by programs.nh) points at the dotfiles working tree, so
-      # uncommitted edits are picked up; $PWD is the fallback when bootstrapping
-      # a host whose home-manager generation does not exist yet.
+      # Use the checkout, including uncommitted edits; NH_FLAKE is unset before Home Manager activation.
       mkNixosApps = system: let pkgs = nixpkgs.legacyPackages.${system}; in {
         # Runs in WSL; the resulting Windows shortcut does not need WSL.
         "persona-start-menu" = mkShellApp system "persona-start-menu" [ pkgs.glibc.bin pkgs.coreutils ] ''
@@ -131,10 +125,7 @@
           encoded=$(iconv -f UTF-8 -t UTF-16LE ${./apps/x86_64-linux/persona-start-menu.ps1} | base64 -w 0)
           exec "$powershell" -NoLogo -NoProfile -NonInteractive -EncodedCommand "$encoded" </dev/null
         '';
-        # --out-link into a temp dir: `nh os build` otherwise drops a `result`
-        # symlink in $PWD, and `nixos-config/result` is a tracked file, so a
-        # plain build would dirty the working tree every run. No `exec` here —
-        # it would replace the shell and discard the cleanup trap.
+        # Keep build results out of the working tree.
         "build" = mkShellApp system "build" [ pkgs.nh pkgs.coreutils ] ''
           out="$(mktemp -d)"
           trap 'rm -rf "$out"' EXIT
@@ -148,8 +139,6 @@
         '';
       };
 
-      # `nix run .#lint` — statix (anti-patterns) + deadnix (dead code).
-      # Formatting stays in `nix fmt` so a lint run never rewrites files.
       mkQualityApps = system: {
         "lint" = mkShellApp system "lint" (nixQualityTools system) ''
           target="''${1:-.}"

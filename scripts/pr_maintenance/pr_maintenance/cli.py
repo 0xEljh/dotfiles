@@ -87,8 +87,6 @@ def _health_snapshot(config):
 def _monitor(config, c, outbox, config_path):
     from .reporting import REPORT_REQUEST_TIMEOUT, PermanentDeliveryError, TransientDeliveryError
 
-    # The tick's file lock protects PR control, not health reporting. Commit
-    # the observation and its notices together before taking the delivery lock.
     with transaction(c.db):
         at = time.time()
         observations = attempt_observations(c)
@@ -100,8 +98,6 @@ def _monitor(config, c, outbox, config_path):
         result["report_delivery"] = "idle" if next_attempt is None else "deferred"
     else:
         try:
-            # Start the budget before destination validation. Only claim another
-            # part if there is time for its full request timeout.
             start_before = time.monotonic() + MONITOR_DELIVERY_BUDGET - REPORT_REQUEST_TIMEOUT
             delivered = _deliver(config, outbox, start_before=start_before)
         except (PermanentDeliveryError, TransientDeliveryError):
@@ -155,7 +151,7 @@ def _run_tick(config, config_path, c, outbox, lock):
     from .service import Service
     from .transport import SSHWorker
 
-    sender = _sender(config)  # Validate before dispatch, outside the operator lock.
+    sender = _sender(config)
     with lock.open("a") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
         worker = SSHWorker(config) if config["execution_enabled"] else None
@@ -195,7 +191,6 @@ def main(argv=None):
         if args.command == "serve":
             from .webhook import serve
 
-            # The webhook owns a connection per request, not the shared tick connection.
             def apply(delivery_id, event, payload, received_at):
                 coordinator = Coordinator(config["database"], config, connection_timeout=2)
                 try:
@@ -210,7 +205,6 @@ def main(argv=None):
         if args.command == "status":
             print(json.dumps(c.status() | {"reports": outbox.status()}, indent=2))
             return 0
-        # Serialize complete tick/control operations, but not webhook acknowledgement.
         lock = Path(config["database"]).with_suffix(".operator.lock")
         if args.command == "tick":
             return _run_tick(config, args.config, c, outbox, lock)
@@ -226,7 +220,6 @@ def main(argv=None):
                 print("Full open-PR inventory requested; next tick applies the existing enablement watermark.")
                 return 0
     except (Blocked, ValueError) as error:
-        # Only our content-free operator diagnostics are printed.
         if isinstance(error, Blocked):
             print(f"blocked: {error}", file=sys.stderr)
         elif args.command == "health" and not args.monitor:

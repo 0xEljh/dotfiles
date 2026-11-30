@@ -305,11 +305,7 @@ in
       };
     };
 
-    # Push-to-publish for the digital garden: poll origin/master, rebuild on
-    # new commits, restart only after a successful build — a failed build
-    # leaves the running server untouched (Telegram OnFailure alert wired in
-    # telegram-bot.nix). No `git clean`: data/ analytics exports and .next
-    # are untracked and must survive.
+    # Don't git clean the serving checkout: data/ analytics exports and .next are untracked.
     digital-garden-deploy = {
       description = "Pull and rebuild digital-garden on new commits";
       after = [ "network-online.target" ];
@@ -350,17 +346,13 @@ in
         IOWeight = 20;
         IOSchedulingClass = "best-effort";
         IOSchedulingPriority = 7;
-        # "+" = run with full privileges (root) — restarting the system unit
-        # needs it. Marker gate: the no-new-commits early exit also succeeds,
-        # and must not bounce the site on every poll.
+        # Restart needs root. A successful no-change poll must not bounce the site.
         ExecStartPost = "+${pkgs.bash}/bin/bash -c 'if [ -e ${gardenRestartMarker} ]; then rm -f ${gardenRestartMarker}; ${pkgs.systemd}/bin/systemctl restart digital-garden.service; fi'";
       };
     };
 
-    # Notion Paper Inbox → topic notes in the garden. Works in its own clone
-    # (GARDEN_BRIDGE_DIR), never the serving checkout — digital-garden-deploy
-    # hard-resets that one and would eat unpushed commits. Decoupled from the
-    # deploy unit through git: the bridge pushes, the deploy timer picks it up.
+    # Give GARDEN_BRIDGE_DIR its own clone: deploy hard-resets the serving checkout
+    # and would discard unpushed paper-inbox commits.
     paper-inbox-sync = {
       description = "Land Notion paper-inbox captures into the digital garden";
       after = [ "network-online.target" ];

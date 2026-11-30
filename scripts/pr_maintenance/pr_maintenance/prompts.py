@@ -1,4 +1,3 @@
-"""Maintenance tasks and the worker handoff, using normal OpenCode behavior."""
 from __future__ import annotations
 
 import hashlib

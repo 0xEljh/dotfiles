@@ -7,11 +7,8 @@ let
   envFile = config.sops.secrets."telegram-bot.env".path;
   dev3000AuthDir = "/run/dev-3000-auth";
   dev3000PasswordFile = config.sops.secrets."dev-3000.password".path;
-  # Plaintext dotenv the aw/dotfiles-sync pipeline already maintains. Reused
-  # (optional — `-` prefix below) so the evening standdown's deep link can read
-  # the Time-Accountant Notion secret + datasource id without duplicating them
-  # into sops. Loaded BEFORE the sops env so sops still wins for the keys they
-  # share (TARGET_TZ, NOTION_BREAD_DATASOURCE_ID); the bot ignores the rest.
+  # Reuse dotfiles-sync's optional Notion credentials; SOPS takes precedence
+  # where the files overlap.
   awEnvFile = "${homeDir}/dotfiles/scripts/.env";
 
   botService = command: {
@@ -31,24 +28,14 @@ let
       Environment = [
         "HOME=${homeDir}"
         "T3_PAIR_HELPER=/etc/profiles/per-user/${user}/bin/t3-pair"
-        # Non-secret config (kept out of the sops env): the Bread board URL the
-        # morning digest links in its footer.
         "NOTION_BREAD_URL=https://app.notion.com/p/Get-that-bread-132300d83b7f801f9ab7c346ee3e10e6"
-        # Local-hour window [floor, ceiling) the wake-triggered digest may fire
-        # in; outside it the noon fallback timer covers it. Filters pre-dawn SAA
-        # stirs / early alarms and late-morning nap-stops. (Mirrors the code
-        # defaults; here so the window is tunable without a code edit.)
+        # Ignore pre-dawn wake events and late nap stops (local hours, end exclusive).
         "WAKE_GATE_HOUR=7"
         "WAKE_GATE_HOUR_END=11"
-        # Static fallback for the evening standdown's deep link — the day's
-        # Time-Accounting page when the Time-Accountant secret is configured in
-        # the sops env (NOTION_TIME_ACCOUNTANT_SECRET /
-        # NOTION_TIME_ACCOUNTING_DATASOURCE_ID), else this database view. Not a
-        # secret; access is gated by the integration token, not the id/URL.
+        # Standdown falls back to this view without NOTION_TIME_ACCOUNTANT_SECRET
+        # and NOTION_TIME_ACCOUNTING_DATASOURCE_ID for the day's page.
         "NOTION_TIME_ACCOUNTING_URL=https://app.notion.com/p/2ba300d83b7f8068befee670fc059a37?v=2ba300d83b7f806cb5ea000c128857fe"
-        # Paper Inbox database URL for the weekly papers digest footer. The
-        # datasource id (NOTION_PAPER_INBOX_DATASOURCE_ID) rides in via the
-        # awEnvFile passthrough — same value paper_inbox_sync.py uses.
+        # NOTION_PAPER_INBOX_DATASOURCE_ID comes from awEnvFile, shared with paper_inbox_sync.
         "NOTION_PAPER_INBOX_URL=https://app.notion.com/p/e6a5c9db9c4641199604cbcc28467b37"
       ];
       EnvironmentFile = [ "-${awEnvFile}" envFile ];
@@ -66,8 +53,6 @@ let
       };
     };
 
-  # Hooked into hosted services so a unit entering failed state pushes a
-  # Telegram alert immediately, complementing the 5-minute poll.
   notifyOnFailure.onFailure = [ "personal-telegram-bot-notify-failure@%n.service" ];
 in
 {
@@ -141,10 +126,8 @@ in
         };
       };
 
-    # Tailnet-only HTTP endpoint for phone life events (Sleep as Android
-    # webhooks, MacroDroid screen events). No firewall change: the port is not
-    # publicly allowed and tailscale0 is a trusted interface; the URL token
-    # gates other tailnet peers.
+    # Keep the ingest port closed on public interfaces; off-tailnet phones
+    # reach it through the hooks nginx vhost. Both paths require the URL token.
     personal-telegram-bot-ingest =
       let base = botService "serve-ingest";
       in base // {
@@ -210,27 +193,19 @@ in
 
   systemd.timers = {
     personal-telegram-bot-morning = {
-      # Fallback only: the digest is normally sent the moment a wake event
-      # (sleep_tracking_stopped / alarm_alert_dismiss) reaches the ingest
-      # service. If no wake arrives by noon (untracked night, phone offline),
-      # this sends it anyway. SQLite dedupe makes wake + this idempotent.
       description = "Morning digest noon fallback (wake-triggered is primary)";
       wantedBy = [ "timers.target" ];
       timerConfig = {
         Unit = "personal-telegram-bot-morning.service";
         OnCalendar = "*-*-* 12:00:00";
-        # Catch up after downtime; SQLite dedupe prevents double sends.
+        # SQLite dedupe makes catch-up safe even after a wake-triggered send.
         Persistent = true;
       };
     };
 
     personal-telegram-bot-standdown = {
-      # Location-gated evening digest: polls every 15 min across the late-evening
-      # / small-hours window; botctl sends only when you're at Home/Cheryl AND
-      # inside [21:45, 03:00), deduped once per day. The timer just wakes the
-      # poll — the gate lives in the bot, so the pre-21:45 ticks no-op. No
-      # Persistent: a missed standdown is stale by morning, and a catch-up fire
-      # would evaluate the location gate at the wrong time.
+      # botctl checks the time and Home/Cheryl location on each tick.
+      # Don't catch up after downtime: the location may have changed.
       description = "Evening standdown poll (home-gated, 21:45–03:00)";
       wantedBy = [ "timers.target" ];
       timerConfig = {
@@ -260,9 +235,7 @@ in
     };
 
     personal-telegram-bot-papers = {
-      # Nudges refinement (the delightful part), not blank-page writing —
-      # lists sightings still awaiting refinement. Sunday evening, when the
-      # weekly paper session tends to happen.
+      # Timed for the weekly paper session.
       description = "Weekly paper-log dispatch, Sunday evening";
       wantedBy = [ "timers.target" ];
       timerConfig = {

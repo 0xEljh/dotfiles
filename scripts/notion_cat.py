@@ -7,8 +7,6 @@
 # ]
 # ///
 
-"""Publish Markdown files or literal stdin/code inputs to a new Notion page."""
-
 from __future__ import annotations
 
 import argparse
@@ -248,10 +246,7 @@ NOTION_LANG_ALIASES = {
     "tsx": "typescript",
 }
 
-# Authoritative list of languages accepted by Notion's code block API.
-# Anything not in this set is rejected with a 400 validation error, so we
-# fall back to "plain text" for unknown languages instead of trusting the
-# raw fence info string.
+# Notion rejects unknown code-block languages with HTTP 400.
 NOTION_VALID_LANGUAGES = frozenset({
     "abap", "abc", "agda", "arduino", "ascii art", "assembly", "bash",
     "basic", "bnf", "c", "c#", "c++", "clojure", "coffeescript", "coq",
@@ -439,7 +434,6 @@ def _row_cells_from_tokens(cell_tokens: list[dict]) -> list[list[dict]]:
 
 
 def _table_to_block(token: dict) -> list[dict]:
-    """Convert a mistune table token to a Notion table block with inline rows."""
     row_blocks: list[dict] = []
     has_column_header = False
     table_width = 0
@@ -466,7 +460,6 @@ def _table_to_block(token: dict) -> list[dict]:
     if not row_blocks:
         return []
 
-    # Pad all rows to the same width
     for rb in row_blocks:
         cells = rb["table_row"]["cells"]
         while len(cells) < table_width:
@@ -862,7 +855,6 @@ class UploadClient(Client):
     def _can_retry(self, error: Exception, method: str) -> bool:
         headers = getattr(error, "headers", {})
         delay = self._parse_retry_after_header(headers)
-        # Stop rather than retry earlier than a long server-requested wait.
         if delay is not None and delay > self._max_retry_delay_ms:
             return False
         status = getattr(error, "status", None)
@@ -921,15 +913,9 @@ def _upload_response(response: object, stage: str) -> dict:
 def _snapshot_assets(
     plan: PublishPlan, ceiling: int, cleanup: ExitStack
 ) -> dict[Path, BinaryIO]:
-    """Freeze and check all bytes before the first remote mutation.
-
-    Small snapshots stay in memory; larger ones spill to automatically removed
-    temporary files. Read at most ceiling + 1 bytes even if an original grows.
-    """
     snapshots = {}
     for asset in plan.assets.values():
         try:
-            # ExitStack owns every snapshot until all uploads finish.
             snapshot = cleanup.enter_context(SpooledTemporaryFile(max_size=1024 * 1024))  # noqa: SIM115
             with asset.path.open("rb") as source:
                 info = os.fstat(source.fileno())
@@ -1117,9 +1103,7 @@ def append_blocks(notion: Client, page_id: str, blocks: list[dict]) -> None:
     if not blocks:
         return
 
-    # Notion limits inline children nesting to 2 levels per request. Strip
-    # children from each block and append them recursively to the created
-    # block's id so arbitrarily deep trees (e.g. nested bullet lists) work.
+    # Notion accepts at most two inline levels per request.
     pending: list[list | None] = [_pop_children_for_recursion(b) for b in blocks]
 
     created_ids: list[str] = []

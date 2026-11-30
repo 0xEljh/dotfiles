@@ -6,13 +6,9 @@
     nix-direnv.enable = true;
   };
 
-  # Wraps nixos-rebuild/darwin-rebuild with a readable build view and, more
-  # importantly, a generation diff after every switch — the fastest feedback
-  # loop for "what did this change actually do?".
   nh = {
     enable = true;
-    # Default flake for bare `nh os switch`. This is the working tree rather
-    # than a store copy, so uncommitted edits are picked up.
+    # Use the checkout so `nh os switch` picks up uncommitted edits.
     flake = "${config.home.homeDirectory}/dotfiles/nixos-config";
   };
 
@@ -93,20 +89,14 @@
     '';
   };
 
-  # zoxide and atuin were hand-rolled `eval "$(... init zsh)"` lines in
-  # zsh.initContent. The modules emit the same hooks, but home-manager controls
-  # the ordering — which is what resolves the Ctrl-R contest below.
   zoxide.enable = true;
 
-  # atuin's hook is emitted at the default order, after fzf's (mkOrder 910),
-  # so atuin wins Ctrl-R. Flags stay empty to match the previous hand-rolled
-  # behaviour (atuin also owns Up-arrow).
+  # Home Manager loads atuin's hook after fzf's, so atuin owns Ctrl-R and Up.
   atuin.enable = true;
 
   fzf = {
     enable = true;
-    # Ctrl-T (files) and Alt-C (cd) via fd rather than find: respects
-    # .gitignore and skips .git, matching the rest of the CLI stack.
+    # Ctrl-T and Alt-C should respect .gitignore.
     defaultCommand = "fd --type f --hidden --exclude .git";
     changeDirWidgetCommand = "fd --type d --hidden --exclude .git";
   };
@@ -133,13 +123,9 @@
     };
   };
 
-  # lazygit was installed but unconfigured. Route its diff panel through
-  # difftastic to match `git diff` (git's own diff.external is ignored by
-  # lazygit, which builds its diff commands itself).
+  # Lazygit builds its own diff commands and ignores Git's diff.external.
   lazygit = {
     enable = true;
-    # lazygit 0.62 replaced the single `git.paging` object with a `git.pagers`
-    # array you can cycle through at runtime (default keybinding `cyclePagers`).
     settings.git.pagers = [
       {
         colorArg = "always";
@@ -153,7 +139,6 @@
     plugins = with pkgs.vimPlugins; [ vim-airline vim-airline-themes vim-startify vim-tmux-navigator ];
     settings = { ignorecase = true; };
     extraConfig = ''
-      "" General
       set number
       set history=1000
       set nocompatible
@@ -173,74 +158,60 @@
       set laststatus=2
       set clipboard=autoselect
 
-      " Dir stuff
       set nobackup
       set nowritebackup
       set noswapfile
       set backupdir=~/.config/vim/backups
       set directory=~/.config/vim/swap
 
-      " Relative line numbers for easy movement
       set relativenumber
       set rnu
 
-      "" Whitespace rules
       set tabstop=8
       set shiftwidth=2
       set softtabstop=2
       set expandtab
 
-      "" Searching
       set incsearch
       set gdefault
 
-      "" Statusbar
-      set nocompatible " Disable vi-compatibility
-      set laststatus=2 " Always show the statusline
+      set nocompatible
+      set laststatus=2
       let g:airline_theme='bubblegum'
       let g:airline_powerline_fonts = 1
 
-      "" Local keys and such
       let mapleader=","
       let maplocalleader=" "
 
-      "" Change cursor on mode
       :autocmd InsertEnter * set cul
       :autocmd InsertLeave * set nocul
 
-      "" File-type highlighting and configuration
       syntax on
       filetype on
       filetype plugin on
       filetype indent on
 
-      "" Paste from clipboard
       nnoremap <Leader>, "+gP
 
-      "" Copy from clipboard
       xnoremap <Leader>. "+y
 
       "" Move cursor by display lines when wrapping
       nnoremap j gj
       nnoremap k gk
 
-      "" Map leader-q to quit out of window
       nnoremap <leader>q :q<cr>
 
-      "" Move around split
       nnoremap <C-h> <C-w>h
       nnoremap <C-j> <C-w>j
       nnoremap <C-k> <C-w>k
       nnoremap <C-l> <C-w>l
 
-      "" Easier to yank entire line
       nnoremap Y y$
 
-      "" Move buffers
       nnoremap <tab> :bnext<cr>
       nnoremap <S-tab> :bprev<cr>
 
-      "" Like a boss, sudo AFTER opening the file to write
+      " Use :w!! when a file opened without sudo needs root to write.
       cmap w!! w !sudo tee % >/dev/null
 
       let g:startify_lists = [
@@ -318,7 +289,6 @@
 
   ssh = {
     enable = true;
-    # Disable default config values that will be removed in future home-manager
     enableDefaultConfig = false;
     includes = lib.mkDefault [
       "${config.home.homeDirectory}/.ssh/config_external"
@@ -348,7 +318,6 @@
       {
         plugin = resurrect; # Used by tmux-continuum
 
-        # Use XDG data directory
         # https://github.com/tmux-plugins/tmux-resurrect/issues/348
         extraConfig = ''
           set -g @resurrect-dir '$HOME/.cache/tmux/resurrect'
@@ -371,8 +340,7 @@
     extraConfig = ''
       set -g focus-events on
 
-      # Allow escape sequences to pass through to the outer terminal (tmux 3.2+)
-      # This enables window title propagation over SSH with kitten ssh
+      # Pass window titles through kitten ssh to the outer terminal.
       set -g allow-passthrough on
 
       set -g set-titles on
@@ -395,8 +363,7 @@
       bind-key -n M-j select-pane -D
       bind-key -n M-l select-pane -R
 
-      # Smart pane switching with awareness of Vim splits.
-      # This is copy paste from https://github.com/christoomey/vim-tmux-navigator
+      # From https://github.com/christoomey/vim-tmux-navigator
       is_vim="ps -o state= -o comm= -t '#{pane_tty}' \
         | grep -iqE '^[^TXZ ]+ +(\\S+\\/)?g?(view|n?vim?x?)(diff)?$'"
       bind-key -n 'C-h' if-shell "$is_vim" 'send-keys C-h'  'select-pane -L'
@@ -420,24 +387,19 @@
       set -s user-keys[0] "\x1b[13;2u"
       bind-key -n User0 send-keys Escape "[13;2u"
 
-      # Keep selection highlighted after copying (don't auto-clear)
       set -g @yank_action 'copy-pipe-no-clear'
 
-      # Exit copy-mode when clicking elsewhere (not just q/Esc)
       bind -T copy-mode MouseDown1Pane select-pane \; send-keys -X clear-selection
       bind -T copy-mode-vi MouseDown1Pane select-pane \; send-keys -X clear-selection
 
-      # Double-click to select words (works in and out of copy-mode)
       bind -T copy-mode DoubleClick1Pane select-pane \; send-keys -X select-word \; send-keys -X copy-pipe-no-clear
       bind -T copy-mode-vi DoubleClick1Pane select-pane \; send-keys -X select-word \; send-keys -X copy-pipe-no-clear
       bind -n DoubleClick1Pane select-pane \; copy-mode -M \; send-keys -X select-word \; send-keys -X copy-pipe-no-clear
 
-      # Triple-click to select lines (works in and out of copy-mode)
       bind -T copy-mode TripleClick1Pane select-pane \; send-keys -X select-line \; send-keys -X copy-pipe-no-clear
       bind -T copy-mode-vi TripleClick1Pane select-pane \; send-keys -X select-line \; send-keys -X copy-pipe-no-clear
       bind -n TripleClick1Pane select-pane \; copy-mode -M \; send-keys -X select-line \; send-keys -X copy-pipe-no-clear
 
-      # Clear resurrect data for a fresh start on next launch
       bind-key M-r run-shell "rm -rf $HOME/.cache/tmux/resurrect/*" \; display-message "Resurrect data cleared"
       '';
     };
@@ -447,7 +409,7 @@
 
     font = {
       name = "MesloLGS NF";
-      size = lib.mkDefault 14;      # bump on Hi-DPI if needed
+      size = lib.mkDefault 14;
     };
 
     themeFile = "Catppuccin-Mocha";
@@ -457,14 +419,12 @@
       enable_audio_bell       = "no";
       allow_remote_control    = "socket-only";     # let ssh sessions control parent kitty
       listen_on               = "unix:/tmp/mykitty";
-      macos_option_as_alt     = "yes";     # natural ⌥ behaviour on macOS
+      macos_option_as_alt     = "yes";
       scrollback_lines        = 10000;
       wheel_scroll_multiplier = 3.0;
 
-      ## window title - show running command for ActivityWatch tracking
-      # {title} contains the shell-set title OR the foreground process name
-      # This helps ActivityWatch detect tools like opencode, nvim, etc.
-      shell_integration       = "enabled";  # enables title reporting from shell
+      # ActivityWatch identifies foreground commands from the window title.
+      shell_integration       = "enabled";
 
       allow_hyperlinks        = "yes";
       allow_cloning           = "ask";
@@ -474,13 +434,13 @@
       hide_window_decorations = "titlebar-and-corners";
       window_padding_width    = 8;
       inactive_text_alpha     = "0.80";
-      inactive_border_color   = "#1e1e2e"; # i.e. background for mocha
-      active_border_color     = "#cba6f7";  # Mauve accent
+      inactive_border_color   = "#1e1e2e";
+      active_border_color     = "#cba6f7";
 
       tab_bar_edge            = "top";
       tab_bar_min_tabs        = 2;
       tab_title_template      = "{index}:{title}";
-      active_tab_foreground   = "#1e1e2e"; # background
+      active_tab_foreground   = "#1e1e2e";
       active_tab_background   = "#a6e3a1";
     };
 
@@ -497,13 +457,10 @@
       "cmd+]"           = "next_tab";
       "cmd+["           = "previous_tab";
 
-      # copy / paste – works in tmux too
       "cmd+shift+c"     = "copy_to_clipboard";
       "cmd+shift+v"     = "paste_from_clipboard";
 
-      # shift+enter - send raw CSI u escape sequence so apps can distinguish from plain enter
-      # Using send_text with the literal escape sequence ensures it works through SSH host jumps
-      # \x1b[13;2u = CSI u encoding for shift+enter (13 = enter keycode, 2 = shift modifier)
+      # Literal CSI u keeps Shift+Enter distinct across SSH jumps.
       "shift+enter"     = "send_text all \\x1b[13;2u";
     };
   };

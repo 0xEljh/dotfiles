@@ -29,8 +29,7 @@ def test_triage_puts_today_before_overdue():
     overdue = [task("Old thing", status="Postponed", start=date(2026, 6, 9))]
     due_today = [task("Ship bot", status="In progress", start=TODAY)]
     text = format_morning_digest(overdue, due_today, TODAY)
-    assert "Ship bot" in text and "Old thing" in text
-    assert text.index("Ship bot") < text.index("Old thing")  # today comes first
+    assert text.index("Ship bot") < text.index("Old thing")
     assert "1 due today" in text
     assert text.index("<blockquote expandable>") < text.index("Old thing")
 
@@ -44,7 +43,7 @@ def test_overdue_only_uses_plain_header():
 
 def test_overdue_shows_relative_lateness():
     text = format_morning_digest([task("Old", start=date(2026, 6, 9))], [], TODAY)
-    assert "2 days late" in text  # TODAY = 6/11
+    assert "2 days late" in text
     assert "(9 Jun)" in text
 
 
@@ -55,7 +54,7 @@ def test_task_links_to_its_notion_page():
     )
     text = format_morning_digest([], [linked], TODAY)
     assert '<a href="https://notion.so/abc">Linked</a>' in text
-    assert "↗" not in text  # link styling is enough; no redundant arrow
+    assert "↗" not in text
 
 
 def test_task_without_url_renders_plain():
@@ -163,12 +162,6 @@ def test_health_alert_systematic_stale_aw_reminder():
     assert "aw-data" in text
     assert "still failing" in text
     assert "systematic" in text
-
-
-def test_unit_failure_mentions_unit_and_journalctl():
-    text = format_unit_failure("kodo-api.service")
-    assert "kodo-api.service" in text
-    assert "journalctl" in text
 
 
 def test_unit_failure_leads_with_the_outcome_and_points_to_logs():

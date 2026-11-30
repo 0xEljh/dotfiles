@@ -1,11 +1,3 @@
-"""Phase 2: OwnTracks location ingest + reducer.
-
-OwnTracks (HTTP mode) posts `transition` enter/leave events for named regions
-and region-stamped `location` pings. We store NAMED PLACES ONLY (never raw
-coordinates) and reduce them into dwell-per-place and a dominant place per hour
-— raw context for refining the activity classification later.
-"""
-
 import json
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
@@ -24,9 +16,6 @@ from personal_telegram_bot.providers.location import (
 
 TZ = ZoneInfo("Asia/Singapore")
 RECEIVED = datetime(2026, 6, 14, 4, 0, tzinfo=timezone.utc)
-
-
-# --- normalize_owntracks ---
 
 
 def test_transition_enter_keeps_place_drops_coordinates():
@@ -91,9 +80,6 @@ def test_unknown_type_is_dropped():
     assert normalize_owntracks({"_type": "waypoint"}, received_at=RECEIVED) is None
 
 
-# --- reducer ---
-
-
 def _place_event(kind: str, place: str, when: datetime) -> LifeEvent:
     return LifeEvent(
         source="owntracks",
@@ -124,11 +110,10 @@ def test_dominant_place_per_hour_and_dwell(tmp_path):
     dwell = dwell_for_date(db, date(2026, 6, 14), TZ)
 
     assert hours == {9: "Office", 10: "Office", 11: "Office", 12: "Office"}
-    assert round(dwell["Office"]) == 12600  # 3.5h
+    assert round(dwell["Office"]) == 3.5 * 3600
 
 
 def test_present_ping_fills_without_transition(tmp_path):
-    # No enter/leave — just two presence pings an hour apart confirm Home.
     db = _db(
         tmp_path,
         [
@@ -146,9 +131,6 @@ def test_empty_location_db(tmp_path):
     db = _db(tmp_path, [])
     assert place_for_hours(db, date(2026, 6, 14), TZ) == {}
     assert dwell_for_date(db, date(2026, 6, 14), TZ) == {}
-
-
-# --- location-summary CLI (token-free) ---
 
 
 def test_location_summary_cli_json(tmp_path, monkeypatch, capsys):
@@ -169,8 +151,6 @@ def test_location_summary_cli_json(tmp_path, monkeypatch, capsys):
     assert payload["hours"]["9"] == "Office"
     assert round(payload["dwell"]["Office"]) == 12600
 
-
-# --- current_place: "where am I now" for the evening standdown gate ---
 
 NOW = datetime(2026, 6, 28, 21, 50, tzinfo=TZ)
 
@@ -208,13 +188,11 @@ def test_current_place_present_ping_counts(tmp_path):
 
 
 def test_current_place_stale_signal_is_none(tmp_path):
-    # Last seen at 10:00, now ~21:50: older than the staleness window → unknown.
     db = _db(tmp_path, [_place_event("place_present", "Home", datetime(2026, 6, 28, 10, 0, tzinfo=TZ))])
     assert current_place(db, NOW) is None
 
 
 def test_current_place_ignores_future_pings(tmp_path):
-    # A ping dated after `now` (clock skew / redelivery) can't rewrite the present.
     db = _db(
         tmp_path,
         [

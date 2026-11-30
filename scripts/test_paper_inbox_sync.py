@@ -1,10 +1,3 @@
-"""Tests for paper_inbox_sync.py — Notion Paper Inbox → digital-garden bridge.
-
-The bridge is deliberately mechanical (no prose generation): reactions are
-copied verbatim, structure is added around them. These tests pin that contract
-plus the idempotency guard that makes retries safe after a failed push.
-"""
-
 import sys
 import tempfile
 import unittest
@@ -72,7 +65,7 @@ class BuildPaperBlockTests(unittest.TestCase):
         block = pis.build_paper_block(row, "2502.16982", ["/field-sketches/optimizers-beyond-adam/2502.16982-1.png"])
         self.assertIn("## Muon is Scalable for LLM Training", block)
         self.assertIn('<PaperPreview arxivId="2502.16982" />', block)
-        self.assertIn(row.reaction, block)  # verbatim, never rewritten
+        self.assertIn(row.reaction, block)
         self.assertIn("![field sketch](/field-sketches/optimizers-beyond-adam/2502.16982-1.png)", block)
 
     def test_non_arxiv_link_gets_source_line_not_preview(self) -> None:
@@ -156,7 +149,6 @@ class QueryPendingTests(unittest.TestCase):
         pages = pis.query_pending(notion, "ds-1")
         self.assertEqual(["a", "b"], [p["id"] for p in pages])
         self.assertEqual(2, len(notion.data_sources.queries))
-        # Filter must catch rows where Status was never set, not just "inbox".
         self.assertIn("or", notion.data_sources.queries[0]["filter"])
 
 

@@ -114,7 +114,6 @@ class Service:
                  repository["full_name"] in config.get("allow_repositories", [])))
 
     def scan(self):
-        """Cursors advance only after every page succeeds; known work has priority."""
         from .github import GitHubError, IntegrationRemoved, RequestBudgetExceeded
 
         c, at = self.c, self.now()
@@ -236,7 +235,6 @@ class Service:
         return refreshed
 
     def reconcile(self):
-        """Inspect worker-owned attempts before new authorization, including restored state."""
         c = self.c
         def hold(reason):
             c.db.execute("INSERT OR REPLACE INTO meta VALUES ('recovery_hold',?)", (reason,))
@@ -431,8 +429,6 @@ class Service:
         try:
             if not self.reconcile():
                 return
-            # Keep transport backoff based on collection as before; paging counts
-            # failures across the whole worker pass.
             c.db.execute("DELETE FROM meta WHERE key IN ('worker_retry_at','worker_connect_failures')")
             for ack in c.db.execute("SELECT attempt_id,epoch FROM incident_acknowledgements WHERE delivered=0").fetchall():
                 response = self.worker.request("cancel", ack["attempt_id"], epoch=ack["epoch"], acknowledge_incident=True)

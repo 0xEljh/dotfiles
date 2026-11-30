@@ -1,11 +1,7 @@
 { config, pkgs, lib, ... }:
 
-# Creates macOS aliases (not symlinks) in /Applications/Nix Apps/
-# This preserves accessibility permissions across nix rebuilds since
-# macOS treats aliases as stable references to the same application.
-#
-# Without this, every rebuild creates new store paths, and you'd need
-# to re-grant accessibility permissions each time.
+# Use macOS aliases rather than symlinks to preserve Accessibility grants
+# when a rebuild changes an application's store path.
 
 {
   system.activationScripts.applications.text = let

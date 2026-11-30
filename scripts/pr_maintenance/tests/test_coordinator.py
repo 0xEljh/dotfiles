@@ -341,7 +341,7 @@ def test_claim_scope_uses_exact_immutable_ids_and_exclusion_is_resumable(coordin
         c.control("retry-stage", 100, "deep_modules", reason="cannot bypass configured scope")
     c.config.update(allow_pr_ids=[100], allow_repository_ids=[77])
     c.observe(pr(), 2100)
-    assert c.claim(100) is None  # Scope changes never implicitly resume a hold.
+    assert c.claim(100) is None
     c.control("resume", 100, reason="explicitly expanded supervised pilot")
     assert c.claim(100)["pr_id"] == 100
 

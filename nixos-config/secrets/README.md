@@ -1,57 +1,44 @@
 # Secrets
 
-Encrypted `sops-nix` secret files, organized per host. Recipients are defined
-in `nixos-config/.sops.yaml`; every file is encrypted to the user age key plus
-the SSH-host-derived age key of the host that consumes it.
+Never commit plaintext secrets. Run these commands from `nixos-config/`.
 
-## Layout
+## Edit a secret
 
-- `sleeper-service/telegram-bot.env` — personal Telegram bot (dotenv)
-- `sleeper-service/acme-namesilo.env` — NameSilo DNS-01 creds for ACME (dotenv)
-- `sleeper-service/dev-3000-auth.yaml` — shared password for the dev-3000 proxy
-- `sleeper-service/kodo-api.env` — kodo Go API env (dotenv)
-- `sleeper-service/vamp-tutor-postgres.yaml` — vamp-tutor PostgreSQL password
-- `wsl/telegram-disk-alert.env` — nervous energy token/chat ID for host-local
-  disk alerts on `contents-may-differ` (dotenv)
-- `darwin/nix-codesign.p12` — self-signed code-signing identity (binary), used
-  to sign Yabai.app/Skhd.app with a stable, cert-pinned designated requirement
-  so their Accessibility grant survives rebuilds. Consumed by
-  `hosts/darwin/secrets.nix` + `modules/darwin/accessibility.nix`, which imports
-  it into the **System keychain** at activation (root can't see the login
-  keychain). Bootstrap once with `scripts/bootstrap-codesign-secret.sh`; the
-  declaration is `pathExists`-guarded so the config evaluates before it exists.
-
-Consumed via `hosts/<host>/secrets.nix` and referenced through
-`config.sops.secrets.<name>.path` (`/run/secrets/<name>`).
-
-## Editing
+The editing key is `~/.config/sops/age/keys.txt` on `sleeper-service`.
 
 ```sh
-# from nixos-config/ — needs your age key in ~/.config/sops/age/keys.txt
 sops secrets/sleeper-service/telegram-bot.env
 ```
 
-Then rebuild; `restartUnits` restarts the consuming service automatically
-(except acme, which picks changes up on its next timer run).
+Rebuild the host to apply the change. ACME picks up new credentials on its
+next timer run.
 
-## Keys
+## Register a recipient
 
-- User key: `~/.config/sops/age/keys.txt` on sleeper-service (created
-  2026-06-11). To edit secrets from another machine, generate a key there
-  (`age-keygen -o ~/.config/sops/age/keys.txt`), add its public key to
-  `.sops.yaml`, and run `sops updatekeys secrets/**/*.env`.
-- Host keys come from each machine's `/etc/ssh/ssh_host_ed25519_key.pub` via
-  `ssh-to-age`; sleeper-service, the WSL machine (tailnet `nixos`, inside
-  central-node), and the MacBook (`host_darwin_macbook`, registered 2026-06-16)
-  are registered. The Mac's key is read locally — its sshd need not be reachable.
+- For a host, run `ssh-to-age < /etc/ssh/ssh_host_ed25519_key.pub` locally.
+  You don't need a running SSH server or a copy of its private key.
+- For another editor, run `age-keygen -o ~/.config/sops/age/keys.txt` on the
+  editor's machine.
 
-## Outstanding
+Add the public key to [`.sops.yaml`](../.sops.yaml) and include it in the
+appropriate creation rules. From a machine with an existing editing key, run
+`sops updatekeys secrets/<host>/<file>` for each affected file.
 
-- **Rotate** the values that previously sat on disk in plaintext, then update
-  via `sops`: Telegram bot token, Notion token, NameSilo API key, OpenRouter
-  key, Supabase JWT secret.
-- Old plaintext files are still on disk as rollback fallback; delete after
-  rotation: `~/.config/personal-telegram-bot/bot.env`, `~/.config/kodo/api.env`,
-  `/var/lib/secrets/acme-0xeljh.env`.
+## Bootstrap Mac code signing
 
-Do not commit plaintext secrets here.
+Yabai and Skhd need the same `nix-codesign` identity after rebuilds to keep
+their Accessibility grants. Register the Mac as a recipient before exporting
+that identity from the login keychain.
+
+The [bootstrap script](../scripts/bootstrap-codesign-secret.sh) currently
+passes the `/tmp` export path to SOPS. No creation rule matches that path.
+If bootstrap fails, remove `/tmp/nix-codesign-bootstrap.p12` (it contains
+private key material) and do not commit the empty output file.
+
+## Rotate legacy plaintext credentials
+
+Rotate the Telegram bot token, Notion token, NameSilo API key, OpenRouter key,
+and Supabase JWT secret that previously lived in plaintext. Update the
+encrypted values before removing the old rollback copies:
+`~/.config/personal-telegram-bot/bot.env`, `~/.config/kodo/api.env`, and
+`/var/lib/secrets/acme-0xeljh.env`.

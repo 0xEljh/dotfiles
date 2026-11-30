@@ -52,7 +52,6 @@ in
       ];
 
       sessionVariables = {
-        # The built-in OpenCode search remains the zero-schema everyday path.
         # Do not set EXA_API_KEY: OpenCode sends that credential in the URL.
         OPENCODE_ENABLE_EXA = "1";
         OPENCODE_CLAUDE_CLI = "${pkgs.llm-agents.claude-code}/bin/claude";
@@ -158,7 +157,6 @@ in
           fi
         ''}
 
-        # OpenCode
         link_config ${lib.escapeShellArg (toString opencodeConfig)} "$HOME/.config/opencode/opencode.json"
         # The CLI writes its own preferences; only seed new installations.
         if [ ! -e "$HOME/.config/opencode/cli.json" ]; then
@@ -168,7 +166,6 @@ in
         link_config "$AI_TOOLS/opencode/commands"      "$HOME/.config/opencode/commands"
         concat_with_separator "$AI_TOOLS/shared/AI.md" "$AI_TOOLS/opencode/AGENTS.md" "$HOME/.config/opencode/AGENTS.md"
 
-        # Claude Code
         link_config "$AI_TOOLS/claude-code/settings.json" "$HOME/.claude/settings.json"
         link_skills "$AI_TOOLS/shared/skills"             "$HOME/.claude/skills"
         reconcile_claude_mcp "$AI_TOOLS/claude-code/mcp.json"
@@ -182,10 +179,8 @@ in
         link_skills "$AI_TOOLS/shared/skills" "$HOME/.agents/skills"
         concat_with_separator "$AI_TOOLS/shared/AI.md" "$AI_TOOLS/codex/AGENTS.md" "$HOME/.codex/AGENTS.md"
 
-        # Generate the official skill from the installed CLI so commands stay in
-        # sync with the Nix-pinned huggingface_hub version. --claude installs the
-        # canonical skill under ~/.agents and links Claude's legacy location, so
-        # OpenCode and Codex discover the same generated skill.
+        # --claude installs the pinned CLI's skill under ~/.agents for all
+        # three clients and links Claude's legacy location.
         if ! "$HF_CLI" skills add --claude --global --force; then
           echo "Warning: Failed to install the Hugging Face CLI skill"
         fi

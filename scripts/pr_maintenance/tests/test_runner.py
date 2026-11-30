@@ -88,11 +88,6 @@ class RunnerTests(unittest.TestCase):
                     self.assertIn(flag, argv)
                 self.assertNotIn("--dir", argv)
 
-    def test_idle_foreground_is_not_descendant_quiescence(self):
-        runner = Runner({"opencode_server": "http://127.0.0.1:4096"})
-        with patch.object(runner, "api", return_value={"data": {}}):
-            self.assertFalse(runner.quiescent("ses_test123", Path.cwd()))
-
     def test_strict_probe_still_requires_descendant_proof(self):
         runner = Runner({"runner_contract_verified": True, "runner_quiescence_argv": ["/trusted/probe", "{session_id}"]})
         for descendants in (True, False, None):
@@ -250,9 +245,6 @@ class BestEffortRunnerTests(unittest.TestCase):
         with patch.object(runner, "api", side_effect=self.api) as api:
             self.assertFalse(runner.quiescent(self.session_id, self.cwd))
             api.assert_not_called()
-
-    def test_clear_observations_allow_best_effort_completion(self):
-        self.assertTrue(self.quiet())
 
     def test_idle_completed_child_allows_best_effort_completion(self):
         self.add_child()

@@ -90,14 +90,11 @@ def test_dry_run_does_not_record_or_send(tmp_path, monkeypatch):
     monkeypatch.setattr(notion_todos, "fetch_due_tasks", lambda *a, **k: ([], []))
 
     digests.deliver_morning_digest(cfg, trigger="timer", dry_run=True, now=NOW)
-    # Not recorded, so a real send still goes through afterwards.
     result = digests.deliver_morning_digest(cfg, trigger="timer", now=NOW)
 
     assert result is True
     assert len(sent) == 1
 
-
-# --- evening standdown delivery ---
 
 EVENING = datetime(2026, 6, 28, 22, 30, tzinfo=TZ)
 
@@ -131,11 +128,11 @@ def test_standdown_fires_at_home_then_dedupes(tmp_path, monkeypatch):
     assert first is True and second is False
     assert len(sent) == 1
     assert "Standdown" in sent[0]
-    assert "https://ta.example/db" in sent[0]  # static fallback (no secret set)
+    assert "https://ta.example/db" in sent[0]
 
 
 def test_standdown_skipped_when_away(tmp_path, monkeypatch):
-    cfg = _ta_cfg(tmp_path)  # no owntracks events → current_place is None
+    cfg = _ta_cfg(tmp_path)
     sent = _capture_sends(monkeypatch)
 
     assert digests.deliver_evening_standdown(cfg, trigger="timer", now=EVENING) is False
@@ -155,7 +152,7 @@ def test_standdown_skipped_outside_window(tmp_path, monkeypatch):
 
 
 def test_standdown_force_bypasses_gate_and_dedupe(tmp_path, monkeypatch):
-    cfg = _ta_cfg(tmp_path)  # not home, daytime — force sends anyway
+    cfg = _ta_cfg(tmp_path)
     sent = _capture_sends(monkeypatch)
 
     afternoon = datetime(2026, 6, 28, 14, 0, tzinfo=TZ)

@@ -35,13 +35,6 @@ def _valid_id(value: object) -> bool:
 
 
 class BotSender:
-    """One-shot botctl adapter; inherits the bot environment without reading it.
-
-    Construction checks the destination without sending. The bot command checks
-    it again on every send. No message, response body, or process stderr is
-    included in exceptions.
-    """
-
     def __init__(self, argv: Sequence[str], *, timeout: float = REPORT_REQUEST_TIMEOUT):
         if isinstance(argv, str) or not argv or not all(isinstance(arg, str) and arg for arg in argv):
             raise PermanentDeliveryError("report sender command is not configured")
@@ -140,11 +133,8 @@ def _split(text: str) -> list[str]:
 
 
 class Outbox:
-    """Durable labeled delivery for a single coordinator, not exactly-once sends.
-
-    Pass a private SQLite connection. Enqueue can join the caller's transaction;
-    deliver must run outside it so attempts are durable before external effects.
-    A crash or timeout can repeat the same persisted part, never rerun coding.
+    """Deliver outside the enqueue transaction so attempts survive a crash.
+    If the sender's acknowledgement is lost, a part may be sent twice.
     """
 
     def __init__(self, connection: sqlite3.Connection, now: Callable[[], float] = time.time, *, initialize=True):
@@ -177,7 +167,6 @@ class Outbox:
             """)
 
     def enqueue(self, report_key: str, workflow_id: int | None, text: str) -> bool:
-        """Return whether a new immutable report was recorded; scan before storage."""
         check_secrets(report_key)
         check_secrets(text)
         if not report_key or "\n" in report_key or "\r" in report_key or not text:
@@ -197,13 +186,6 @@ class Outbox:
         return True
 
     def deliver(self, sender: Callable[[str], int], *, start_before: float | None = None) -> int:
-        """Attempt due parts in order, returning confirmed successful part count.
-
-        Configuration failures remain pending with a one-hour retry. Rate limits
-        defer all pending parts. Unknown exceptions/timeouts retry with backoff;
-        exception text is deliberately not persisted. A monotonic start deadline
-        leaves unattempted parts unchanged.
-        """
         if self.connection.in_transaction:
             raise RuntimeError("report delivery requires committed coordinator state")
         delivered = 0
@@ -352,12 +334,7 @@ def _verification_summary(value: object) -> str:
 
 
 def render_summary(workflow: dict, stages: list[dict], final: bool) -> str:
-    """Render a notification, not the private diagnostic record.
-
-    This formatter does not scan unused inputs. Pass its output through the notice
-    or outbox gate before delivery. Stage results can be decoded or JSON serialized.
-    Missing verification is explicit, not manufactured as success.
-    """
+    """Pass the rendered text through the notice or outbox secret check before delivery."""
     repository = workflow.get("repository") or workflow.get("repository_full_name") or "unknown repository"
     number = workflow.get("number") or workflow.get("pr_number") or "?"
     url = (workflow.get("url") or workflow.get("html_url") or _mapping(workflow.get("pr")).get("html_url")

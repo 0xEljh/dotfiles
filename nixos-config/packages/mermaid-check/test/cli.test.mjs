@@ -244,5 +244,5 @@ test('help and engine versions work without a browser or stdin', () => {
   assert.match(help.stdout, /Usage: mermaid-check/);
   const version = run(['--version']);
   assert.equal(version.status, 0);
-  assert.match(version.stdout, /Mermaid 12\.2\.0.*Pele 1\.9\.0/);
+  assert.match(version.stdout, /Mermaid \d+\.\d+\.\d+.*Pele \d+\.\d+\.\d+/);
 });

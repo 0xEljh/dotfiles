@@ -28,8 +28,7 @@ in
   warnings = lib.optional (!(builtins.pathExists ./hardware-configuration.nix))
     "hosts/sleeper-service/hardware-configuration.nix is missing. Copy /etc/nixos/hardware-configuration.nix from the target host before building sleeper-service.";
 
-  # Placeholder values keep flake evaluation working on non-target machines.
-  # The copied hardware-configuration.nix should override these defaults.
+  # Allow off-host flake evaluation without the target's hardware configuration.
   boot.loader.grub = {
     enable = lib.mkDefault true;
     device = lib.mkDefault "/dev/sda";
@@ -42,12 +41,12 @@ in
 
   networking.hostName = "sleeper-service";
   networking.firewall.allowedTCPPorts = [ 19000 ];
-  # Tailscale uses UDP 41641 and needs reverse-path filtering relaxed; tailscale0 is trusted.
+  # Tailscale needs loose reverse-path filtering.
   networking.firewall.checkReversePath = lib.mkForce "loose";
   networking.firewall.trustedInterfaces = [ "tailscale0" ];
   time.timeZone = "Asia/Singapore";
 
-  # Tailscale daemon. Run `sudo tailscale up --ssh` once after the first build.
+  # Run `sudo tailscale up --ssh` once after the first build.
   services.tailscale = {
     enable = true;
     extraSetFlags = [ "--operator=${user}" ];
@@ -60,8 +59,7 @@ in
       trusted-users = [ "@wheel" user ];
       substituters = [
         "https://cache.nixos.org"
-        # numtide caches the llm-agents.nix builds (codex, opencode, claude-code).
-        # Without this, codex builds from source and exhausts sleeper-service RAM.
+        # Building codex without the llm-agents.nix cache exhausts this host's RAM.
         "https://cache.numtide.com"
       ];
       trusted-public-keys = [

@@ -81,16 +81,6 @@ def _prune(directory: int) -> None:
 
 
 def retain_diagnostic(database_path: str | Path, category: str, **details) -> Path | None:
-    """Retain private failure evidence, or return None without exposing its text.
-
-    Accepted details are operation, attempt_id, host, executable, command,
-    exception_type, returncode, stdout, stderr, traceback and exception. Other
-    fields (including requests, environments and response objects) are ignored.
-    Text is bounded to 64 KiB of UTF-8 per private field, metadata to 1 KiB,
-    and serialized JSON to 256 KiB; truncation flags describe any reduction.
-    Keep the newest 200 generated owner-owned regular files by modification time.
-    The existing database parent must exist, with no symlinks in its path.
-    """
     safe_category = "invalid-category"
     try:
         if not isinstance(category, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", category):

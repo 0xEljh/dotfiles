@@ -19,8 +19,6 @@ DEFAULT_LIFE_DB_PATH = (
     Path.home() / ".local" / "state" / "personal-telegram-bot" / "life_events.sqlite3"
 )
 
-# Units and endpoints hosted on sleeper-service; override with
-# HEALTH_SYSTEMD_UNITS / HEALTH_HTTP_URLS (comma-separated).
 DEFAULT_HEALTH_UNITS = [
     "nginx.service",
     "vamp-tutor-backend.service",
@@ -63,22 +61,12 @@ class Config:
     life_ingest_token: str | None
     life_ingest_bind: str
     life_ingest_port: int
-    # Optional URL of the Bread board, linked in the morning digest footer.
     bread_url: str | None = None
-    # Local-hour window [floor, ceiling) the wake-triggered morning digest may
-    # fire in; outside it the noon fallback timer sends the digest. Filters
-    # pre-dawn SAA stirs / early alarms and late-morning nap-stops.
     wake_gate_hour: int = 7
     wake_gate_hour_end: int = 11
-    # Evening standdown deep link: the day's Time-Accounting page when the
-    # Time-Accountant integration is configured (NOTION_TIME_ACCOUNTANT_SECRET +
-    # NOTION_TIME_ACCOUNTING_DATASOURCE_ID), else the static database URL below.
     time_accounting_url: str | None = None
     time_accountant_secret: str | None = None
     time_accounting_datasource_id: str | None = None
-    # Optional Paper Inbox (weekly papers dispatch): datasource of captured
-    # papers awaiting refinement, plus the board URL for the dispatch footer.
-    # Auth reuses NOTION_TOKEN; unset means the dispatch is a no-op.
     paper_inbox_datasource_id: str | None = None
     paper_inbox_url: str | None = None
     tpot_inference_url: str | None = None

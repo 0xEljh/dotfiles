@@ -1,5 +1,3 @@
-"""Keep installed and host-local agents safe when shared sync is disabled."""
-
 from pathlib import Path
 import fcntl
 import subprocess

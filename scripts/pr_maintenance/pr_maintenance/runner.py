@@ -1,8 +1,3 @@
-"""Pinned V2 adapter with strict proof or explicitly acknowledged observations.
-
-Best-effort completion observes registered work, not arbitrary detached descendants.
-Strict mode still requires the host's trusted descendant/shell/PTY quiescence probe.
-"""
 from __future__ import annotations
 
 import json
@@ -63,7 +58,6 @@ class Runner:
                 and isinstance(self.server, str) and bool(self.server.strip()))
 
     def check_configuration(self) -> None:
-        """Validate local settings without invoking a runner or server."""
         mode = self.config.get("quiescence_mode", "strict")
         if mode not in ("strict", "best_effort"):
             raise Blocked("onboarding: unknown quiescence mode")
@@ -287,7 +281,6 @@ class Runner:
             return False
 
     def quiescent(self, session_id: str, cwd: Path) -> bool:
-        """Return acceptable completion under the selected assurance, strict by default."""
         mode = self.config.get("quiescence_mode", "strict")
         if mode == "best_effort":
             return self._best_effort_configured() and self.observed_quiet(session_id, cwd)

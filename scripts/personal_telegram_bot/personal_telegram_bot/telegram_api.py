@@ -55,7 +55,6 @@ def _report_request(token: str, method: str, payload: dict) -> dict:
 
 
 def validate_private_owner(token: str, chat_id: int, allowed_user_ids: Collection[int]) -> None:
-    """Require an allowlisted positive owner ID and Telegram's live private chat."""
     if not _allowed_owner(chat_id, allowed_user_ids):
         raise ReportDeliveryError("configuration")
     chat = _report_request(token, "getChat", {"chat_id": chat_id})
@@ -161,9 +160,7 @@ def send_message(
     parse_mode: str | None = None,
     reply_markup: dict | None = None,
 ) -> int:
-    """Send a message; returns the Telegram message id. Plain text by default;
-    pass parse_mode='HTML' (or 'MarkdownV2') to enable formatting/links — the
-    caller is then responsible for escaping dynamic content."""
+    """With parse_mode set, callers must escape dynamic content."""
     payload: dict = {
         "chat_id": chat_id,
         "text": text[:TELEGRAM_MESSAGE_LIMIT],

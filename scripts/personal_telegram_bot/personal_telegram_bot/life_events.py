@@ -1,9 +1,3 @@
-"""Normalized phone-originated life events (sleep, screen sessions).
-
-Retain only redacted payloads. Deterministic event IDs make webhook redelivery
-idempotent.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -33,8 +27,6 @@ CREATE INDEX IF NOT EXISTS idx_life_events_source_type
     ON life_events (source, event_type);
 """
 
-# Sleep lifecycle events carry a coarse state overlay; every other event type
-# (phases, alarms, screen events) is recorded without one.
 SAA_STATES = {
     "sleep_tracking_started": "sleeping",
     "sleep_tracking_stopped": "awake",
@@ -71,10 +63,6 @@ class LifeEvent:
 
 
 def normalize_saa(payload: dict, received_at: datetime) -> LifeEvent:
-    """Normalize a Sleep as Android webhook payload: {"event": ..., "value1-3": ...}.
-
-    Unknown event names are tolerated and recorded; reducers filter later.
-    """
     event = payload.get("event")
     if not isinstance(event, str) or not event:
         raise ValueError("payload missing 'event'")
@@ -95,11 +83,6 @@ def normalize_saa(payload: dict, received_at: datetime) -> LifeEvent:
 def normalize_macrodroid(
     payload: dict, received_at: datetime, default_tz: ZoneInfo
 ) -> LifeEvent:
-    """Normalize a MacroDroid screen-event payload: {"event": ..., "ts": iso?}.
-
-    The phone timestamp wins when parseable (it makes redelivery dedupe exact);
-    a naive timestamp is interpreted in the configured target timezone.
-    """
     event = payload.get("event")
     if not isinstance(event, str) or not event:
         raise ValueError("payload missing 'event'")
@@ -112,7 +95,7 @@ def normalize_macrodroid(
             parsed = datetime.fromisoformat(ts)
             observed = parsed if parsed.tzinfo else parsed.replace(tzinfo=default_tz)
         except ValueError:
-            pass  # unparseable phone clock: receive time is close enough
+            pass
     return LifeEvent(
         source="macrodroid",
         event_type=event,
@@ -122,23 +105,12 @@ def normalize_macrodroid(
     )
 
 
-# Phone events that carry no app: screen on/off bound the previous foreground
-# app (so it stops accruing idle time once the screen sleeps), and `unlocked` is
-# the pickup signal. `app_foreground` is the only event that requires an `app`.
 APPLESS_PHONE_EVENTS = {"screen_on", "screen_off", "unlocked"}
 
 
 def normalize_phone(
     payload: dict, received_at: datetime, default_tz: ZoneInfo
 ) -> LifeEvent:
-    """Normalize a phone event posted by MacroDroid: an `app_foreground` per app
-    switch ({"app": ..., "package": ?, "ts": iso?}), or an app-less screen/pickup
-    event ({"event": "screen_off"|"screen_on"|"unlocked", "ts": iso?}).
-
-    The app name (or, for app-less events, the event name) is mirrored into
-    `value1` so two distinct things in the same second produce distinct event_ids
-    (the dedupe key includes value1) rather than collapsing; redelivery dedupes.
-    """
     event = payload.get("event") or "app_foreground"
     app = payload.get("app")
     if event == "app_foreground":
@@ -146,6 +118,7 @@ def normalize_phone(
             raise ValueError("app_foreground payload missing 'app'")
     elif event not in APPLESS_PHONE_EVENTS:
         raise ValueError(f"unsupported phone event: {event!r}")
+    # value1 keeps same-second app switches distinct in the redelivery key.
     kept: dict = {"event": event, "value1": app if app else event}
     if isinstance(app, str) and app:
         kept["app"] = app
@@ -160,7 +133,7 @@ def normalize_phone(
             parsed = datetime.fromisoformat(ts)
             observed = parsed if parsed.tzinfo else parsed.replace(tzinfo=default_tz)
         except ValueError:
-            pass  # unparseable phone clock: receive time is close enough
+            pass
     return LifeEvent(
         source="phone",
         event_type=event,
@@ -171,14 +144,7 @@ def normalize_phone(
 
 
 def normalize_owntracks(payload: dict, received_at: datetime) -> LifeEvent | None:
-    """Normalize an OwnTracks (HTTP mode) message into a place event.
-
-    Stores NAMED PLACES ONLY — raw lat/lon are deliberately dropped: the reducer
-    needs the region name, not coordinates, and keeping coordinates out of the
-    store is the privacy posture. `tst` is a Unix epoch (UTC). Returns None for
-    messages carrying no place (region-less pings, or non-location/transition
-    types), which the caller accepts with a 2xx but does not store.
-    """
+    """For privacy, retain named regions but never raw coordinates."""
     observed = received_at
     tst = payload.get("tst")
     if isinstance(tst, (int, float)) and tst > 0:
@@ -211,8 +177,8 @@ def normalize_owntracks(payload: dict, received_at: datetime) -> LifeEvent | Non
                 state=place,
                 payload={"inregions": list(regions), "value1": place},
             )
-        return None  # region-less ping: nothing to account, and no coords kept
-    return None  # waypoint / lwt / card / etc. — not needed for accounting
+        return None
+    return None
 
 
 class LifeEventsDB:
@@ -225,7 +191,6 @@ class LifeEventsDB:
         self.conn.executescript(SCHEMA)
 
     def insert(self, event: LifeEvent) -> bool:
-        """Store a normalized event; returns False for a deduped redelivery."""
         with self.conn:
             cur = self.conn.execute(
                 "INSERT OR IGNORE INTO life_events"

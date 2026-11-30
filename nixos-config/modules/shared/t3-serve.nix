@@ -91,8 +91,7 @@ let
     name = "t3-operator";
     runtimeInputs = t3RuntimeInputs;
     text = t3Environment + ''
-      # This CLI uses the same npm package, identity, and connector as the unit.
-      # Pass --base-dir explicitly so commands always select this environment.
+      # Operator commands must target the same environment as the service.
       unset OPENCODE_SERVER_USERNAME OPENCODE_SERVER_PASSWORD
       exec npx -y ${t3PackageArg} "$@" --base-dir ${lib.escapeShellArg t3BaseDir}
     '';
@@ -100,9 +99,7 @@ let
 
   t3Wrapper = pkgs.writeShellApplication {
     name = "t3-serve-wrapper";
-    # node-pty (a t3 transitive dep) runs `sh` and a small build toolchain in
-    # its npm postinstall. Systemd user services start with an empty PATH on
-    # NixOS, so we have to bring our own coreutils / bash / build deps.
+    # node-pty's npm postinstall needs a shell and build toolchain under systemd.
     runtimeInputs = t3RuntimeInputs ++ lib.optional needsTailscale pkgs.tailscale;
     text = t3Environment + ''
       # These credentials protect the separately managed remote OpenCode

@@ -13,7 +13,7 @@ shared-packages ++ [
   unixtools.ifconfig
   unixtools.netstat
 
-  inotify-tools  # inotifywait, inotifywatch - For file system events
+  inotify-tools
   sqlite
   xdg-utils
 ]

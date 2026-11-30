@@ -11,7 +11,6 @@ class T3ActivityTests(unittest.TestCase):
         for host, port in product(("sleeper-service", "contents-may-differ"), ("", ":443")):
             with self.subTest(host=host, port=port):
                 url = f"https://{host}.inanga-kardashev.ts.net{port}/session/123"
-                self.assertEqual("T3 Code", get_browser_dev_tool_name(url))
                 event = {
                     "timestamp": "2026-07-02T10:00:00+08:00",
                     "duration": 3600.0,

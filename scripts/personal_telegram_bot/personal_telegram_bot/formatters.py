@@ -43,7 +43,7 @@ def _plain_list(header: str, items: list[str], details: str, *, footer: str = ""
 
 
 def _task_link(task: Task) -> str:
-    title = html.escape(task.title, quote=False)  # text content: only & < > need escaping
+    title = html.escape(task.title, quote=False)
     if task.url:
         return f'<a href="{html.escape(task.url, quote=True)}">{title}</a>'
     return title
@@ -88,7 +88,6 @@ def format_morning_digest(
     board_url: str | None = None,
     post_seeds: list[SeedRow] | None = None,
 ) -> str:
-    """Show today's shortlist first; keep secondary tasks in an expandable quote."""
     today_limit = min(len(due_today), MAX_TASKS_PER_SECTION)
     overdue_limit = min(len(overdue), MAX_TASKS_PER_SECTION)
     seed_limit = len(post_seeds or [])
@@ -167,9 +166,6 @@ def format_standdown(
     link_url: str | None = None,
     post_seeds: list[SeedRow] | None = None,
 ) -> str:
-    """Minimal evening standdown (Telegram HTML): a dated header plus an optional
-    deep link to that day's time-accounting page. Depth lives in Notion, not in
-    the message — this is a nudge + pointer, sent with parse_mode=HTML."""
     blocks = [f"<b>Standdown · {target_date:%a %d %b}</b>"]
     if link_url:
         blocks.append(f'<a href="{html.escape(link_url, quote=True)}">Review your day</a>')
@@ -207,9 +203,6 @@ def format_papers(
     board_url: str | None = None,
     log_url: str | None = None,
 ) -> str:
-    """Weekly papers dispatch (Telegram HTML): unrefined Paper Inbox sightings
-    plus pointers to the inbox and the expedition log. Terse by design — the
-    nudge is the message. Sent with parse_mode=HTML, so dynamic text is escaped."""
     if not titles:
         return "Paper inbox clear."
 

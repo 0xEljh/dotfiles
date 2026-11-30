@@ -17,7 +17,7 @@ vim.opt.rtp:prepend(lazypath)
 require("lazy").setup({
   spec = {
     { "LazyVim/LazyVim", import = "lazyvim.plugins" },
-    -- import LazyVim extras (must come before user plugins)
+    -- LazyVim extras must come before user plugins.
     { import = "lazyvim.plugins.extras.lang.typescript" },
     { import = "lazyvim.plugins.extras.lang.json" },
     { import = "lazyvim.plugins.extras.lang.python" },
@@ -31,13 +31,12 @@ require("lazy").setup({
   },
   defaults = {
     lazy = false,
-    -- It's recommended to leave version=false for now, since a lot the plugin that support versioning,
-    -- have outdated releases, which may break your Neovim install.
+    -- Some plugins have outdated tagged releases.
     version = false,
   },
   install = { colorscheme = { "tokyonight", "habamax" } },
   rocks = {
-    hererocks = false, -- use system luarocks instead of hererocks
+    hererocks = false,
   },
   checker = {
     enabled = true,

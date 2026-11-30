@@ -1,11 +1,7 @@
-# environment files
 .env
 secrets.env
 
-# log files
 *.log
-
-# data files
 *.json
 
 # generated Codex/OpenAI system skills mirror
@@ -35,12 +31,10 @@ node_modules/
 /scripts/persona_broadcast/dist/
 /nixos-config/packages/opencode-claude-agent/dist/
 
-# python files
 __pycache__
 *.pyc
 
 .DS_Store
-# direnv cache
 .direnv/
 
 # nix build outputs; these are GC roots and pin whole closures if committed

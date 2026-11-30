@@ -55,34 +55,27 @@ in
     recommendedProxySettings = true;
     recommendedTlsSettings = true;
 
-    # Per-source-IP cap for the public webhook vhost. A phone sends a handful
-    # of events a day; 10 r/s (burst 20) is invisible to it but bounds abuse.
+    # A phone normally sends only a handful of webhook events per day.
     appendHttpConfig = ''
       limit_req_zone $binary_remote_addr zone=hooks:1m rate=10r/s;
       limit_req_zone $binary_remote_addr zone=mcp:1m rate=2r/s;
     '';
 
     virtualHosts = {
-      # Public sharing endpoint; credentials are stored in SOPS, not the Nix store.
+      # dev-3000-auth-init supplies the runtime password file from SOPS.
       "dev-3000.0xeljh.com" = (mkProxyHost 3000) // {
         basicAuthFile = "/run/dev-3000-auth/current/htpasswd";
       };
-      # Ad hoc dev/staging entry points for common local app ports.
       "dev-3001.0xeljh.com" = mkProxyHost 3001;
       "dev-5173.0xeljh.com" = mkProxyHost 5173;
       "dev-8000.0xeljh.com" = mkProxyHost 8000;
       "dev-19000.0xeljh.com" = mkProxyHost 19000;
 
-      # Public Streamable HTTP MCP endpoint for arXiv research tools.
-      # ChatGPT developer-mode connectors should use:
-      #   https://arxiv-mcp.0xeljh.com/mcp
+      # ChatGPT developer-mode connector URL: https://arxiv-mcp.0xeljh.com/mcp
       "arxiv-mcp.0xeljh.com" = mkMcpProxyHost 18003;
 
-      # Phone life-event webhooks (Sleep as Android, later MacroDroid/OwnTracks).
-      # The auth token rides in the URL path because Sleep as Android cannot set
-      # headers, so access_log is off to keep it out of logs (the app logs each
-      # request to journald with the token redacted). Rate-limited via the
-      # `hooks` zone below; the app still validates token + payload itself.
+      # Sleep as Android cannot set headers, so the URL contains the auth token.
+      # Use the app's redacted journal for request diagnostics.
       "hooks.0xeljh.com" = {
         enableACME = true;
         forceSSL = true;

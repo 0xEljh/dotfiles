@@ -1,7 +1,3 @@
-"""Shared digest delivery, callable from the timer (cli) and the wake-event
-handler (ingest_server). Dedupe is once per local day via the bot state DB, so
-whichever trigger fires first wins and the other becomes a no-op."""
-
 from __future__ import annotations
 
 import threading
@@ -25,8 +21,6 @@ def deliver_morning_digest(
     dry_run: bool = False,
     now: datetime | None = None,
 ) -> bool:
-    """Build and send the morning digest. Returns True if a message was sent
-    (or printed for dry_run), False if it was already sent today."""
     from .life_events import LifeEventsDB
     from .providers.notion_todos import fetch_due_tasks
     from .providers.sleep import last_night_sleep
@@ -89,11 +83,6 @@ def deliver_morning_digest(
         return True
 
 
-# --- Evening standdown: a location-gated late-evening digest ----------------
-
-# Fires once you're home (or at Cheryl's) in the late-evening / small-hours
-# window. Unlike the morning wake gate (a local-hour gate), the gate here is
-# *place*; the window only bounds when we bother checking.
 ALLOWED_STANDDOWN_PLACES = frozenset({"Home", "Cheryl"})
 STANDDOWN_EVENING_START = time(22, 30)
 STANDDOWN_MORNING_END = time(3, 0)
@@ -105,8 +94,6 @@ def in_standdown_window(
     evening_start: time = STANDDOWN_EVENING_START,
     morning_end: time = STANDDOWN_MORNING_END,
 ) -> bool:
-    """True in [evening_start, midnight) ∪ [midnight, morning_end) — the window
-    spans midnight so a post-midnight homecoming still qualifies."""
     local = now.time()
     return local >= evening_start or local < morning_end
 
@@ -114,8 +101,7 @@ def in_standdown_window(
 def standdown_target_date(
     now: datetime, *, morning_end: time = STANDDOWN_MORNING_END
 ) -> date:
-    """The day a standdown summarizes: today in the evening, the *previous* day in
-    the small hours (a 01:00 homecoming closes out the day that just ended)."""
+    # A post-midnight homecoming closes out the previous day.
     return now.date() - timedelta(days=1) if now.time() < morning_end else now.date()
 
 
@@ -127,7 +113,6 @@ def standdown_should_fire(
     evening_start: time = STANDDOWN_EVENING_START,
     morning_end: time = STANDDOWN_MORNING_END,
 ) -> bool:
-    """Send the standdown iff you're at an allowed place AND inside the window."""
     return current_place in allowed_places and in_standdown_window(
         now, evening_start=evening_start, morning_end=morning_end
     )
@@ -144,13 +129,6 @@ def deliver_evening_standdown(
     dry_run: bool = False,
     now: datetime | None = None,
 ) -> bool:
-    """Send the evening standdown — a dated header + a deep link to that day's
-    Time-Accounting page — iff you're home (or at Cheryl's) inside the window,
-    deduped once per target day. `force` bypasses the gate and dedupe (manual
-    test); a poll that finds you out / outside the window simply returns False and
-    the next tick retries. The deep link falls back to the static database URL
-    when the Time-Accountant integration isn't configured or the page doesn't
-    exist yet."""
     from .life_events import LifeEventsDB
     from .providers.location import current_place
     from .providers.time_accounting import day_page_url
@@ -172,7 +150,7 @@ def deliver_evening_standdown(
             finally:
                 life_db.close()
         except Exception:
-            place = None  # location is the gate, but never crash on a bad read
+            place = None
 
         if not force and not standdown_should_fire(now, place):
             return False
@@ -202,9 +180,6 @@ def deliver_evening_standdown(
         return True
 
 
-# --- Weekly papers dispatch: nudge refinement of Paper Inbox sightings ------
-
-# Where refined sightings land; linked in the dispatch footer.
 EXPEDITION_LOG_URL = "https://0xeljh.com/posts"
 
 _papers_lock = threading.Lock()
@@ -218,11 +193,6 @@ def deliver_papers_digest(
     dry_run: bool = False,
     now: datetime | None = None,
 ) -> bool:
-    """Send the weekly papers dispatch — Paper Inbox rows whose Status select
-    isn't "landed" — deduped once per ISO week. Returns True if a message was
-    sent (or printed for dry_run), False if already sent this week. The Paper
-    Inbox integration is optional infrastructure: missing Notion config prints
-    a note and returns False instead of raising."""
     from .providers.paper_inbox import fetch_pending
 
     now = now or datetime.now(cfg.tz)

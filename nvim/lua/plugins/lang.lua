@@ -224,23 +224,19 @@ return {
     "mason-org/mason.nvim",
     opts = function(_, opts)
       vim.list_extend(opts.ensure_installed or {}, {
-        -- Formatters
         "stylua",
         "prettier",
         "shfmt",
         "black",
         "isort",
-        -- Linters
         "shellcheck",
         "eslint_d",
         "ruff",
-        -- DAP
         "debugpy",
       })
     end,
   },
 
-  -- Make Markdown formatting wrap existing prose instead of preserving long lines.
   {
     "stevearc/conform.nvim",
     opts = {

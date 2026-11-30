@@ -20,12 +20,12 @@ prompt_for_key_generation() {
     read -p "Do you want to replace it? (y/n) " -n 1 -r
     echo
     if [[ $REPLY =~ ^[Yy]$ ]]; then
-      return 0 # Indicate key should be replaced
+      return 0
     else
-      return 1 # Indicate key should be kept
+      return 1
     fi
   fi
-  return 0 # Indicate no key exists, so it should be created
+  return 0
 }
 
 generate_key() {

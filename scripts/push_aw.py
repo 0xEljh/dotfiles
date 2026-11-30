@@ -14,12 +14,10 @@ from datetime import datetime, timedelta
 from collections import Counter
 from zoneinfo import ZoneInfo
 
-# --- CONFIGURATION ---
 SLEEPER_SERVICE_ALIAS = "sleeper-service"
 SLEEPER_SERVICE_DEST_DIR = "~/dotfiles/scripts/aw-data/"  # Ensure this folder exists on sleeper-service
 TARGET_TZ = ZoneInfo(os.getenv("TARGET_TZ", "Asia/Singapore"))
 WATCHER_BUCKET_PREFIXES = ("aw-watcher-window", "aw-watcher-web", "aw-watcher-afk")
-# ---------------------
 
 
 def count_events(data):
@@ -82,11 +80,9 @@ def get_aw_data(target_date=None):
     now = datetime.now(TARGET_TZ)
 
     if target_date is None:
-        # Default: today, from midnight to now
         start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
         end_time = now
     else:
-        # Specific date: full day (midnight to midnight)
         start_of_day = datetime(
             target_date.year, target_date.month, target_date.day, tzinfo=TARGET_TZ
         )
@@ -112,8 +108,6 @@ def get_aw_data(target_date=None):
 
     selected_bucket_ids = []
     for bucket_id in watcher_bucket_ids:
-        # Filter 1: Only buckets for THIS computer (hostname check, case-insensitive)
-        # Filter 2: Only the watchers we care about (Window, Web, AFK)
         bucket = buckets.get(bucket_id)
         metadata_hostname = None
         if isinstance(bucket, dict):
@@ -169,7 +163,6 @@ def sync_to_sleeper_service(data, target_date=None):
     else:
         date_str = target_date.strftime("%Y-%m-%d")
 
-    # Filename includes hostname so it won't overwrite data from other machines
     filename = f"aw_{hostname}_{date_str}.json"
     local_path = f"/tmp/{filename}"
 

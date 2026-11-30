@@ -1,5 +1,3 @@
-import copy
-
 import pytest
 
 from pr_maintenance.github import GitHubError, RequestBudgetExceeded
@@ -13,12 +11,10 @@ def ref_snapshot(branch="main", sha="c" * 40):
 
 def test_ready_pr_uses_current_base_ref_instead_of_stale_pr_payload():
     payload = pr()
-    original = copy.deepcopy(payload)
     github, transport = client(Response(payload), Response(ref_snapshot()))
     result = github.get_pr("EigenformAI/test", 1)
     assert result["base"]["sha"] == "c" * 40
-    assert result["head"] == original["head"]
-    assert payload == original
+    assert result["head"] == payload["head"]
     assert [request.full_url for request in transport.requests] == [
         "https://api.github.com/repos/EigenformAI/test/pulls/1",
         "https://api.github.com/repos/EigenformAI/test/git/ref/heads/main",

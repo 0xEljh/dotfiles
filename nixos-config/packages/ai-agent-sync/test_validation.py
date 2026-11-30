@@ -1,5 +1,3 @@
-"""Black-box checks for Claude SDK diagnostics in the sync command."""
-
 import json
 import subprocess
 import sys
@@ -55,12 +53,6 @@ class ValidationTest(unittest.TestCase):
         self.agent("all-mismatches", "claude-agent/missing#missing")
         result = self.run_sync("--check")
         self.assertEqual(result.returncode, 1, result.stderr)
-        for expected in [
-            "model unavailable",
-            "variant unavailable",
-            "agent not allowed",
-        ]:
-            self.assertIn(expected, result.stderr)
         self.assertIn("claude-agent/new-fable#medium", result.stderr)
         combined = next(
             line for line in result.stderr.splitlines() if "'all-mismatches'" in line

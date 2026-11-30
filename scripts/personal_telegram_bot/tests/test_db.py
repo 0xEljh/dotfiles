@@ -7,16 +7,11 @@ def make_db(tmp_path):
     return StateDB(tmp_path / "state.sqlite3")
 
 
-def test_digest_not_sent_initially(tmp_path):
-    db = make_db(tmp_path)
-    assert not db.was_sent("morning", "2026-06-11")
-
-
 def test_digest_dedupe(tmp_path):
     db = make_db(tmp_path)
+    assert not db.was_sent("morning", "2026-06-11")
     db.record_sent("morning", "2026-06-11", message_id=42)
     assert db.was_sent("morning", "2026-06-11")
-    # other kinds and dates unaffected
     assert not db.was_sent("night", "2026-06-11")
     assert not db.was_sent("morning", "2026-06-12")
 

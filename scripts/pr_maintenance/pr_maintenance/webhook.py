@@ -1,5 +1,3 @@
-"""Signed ingress only. The callback owns one short, durable DB transaction."""
-
 from __future__ import annotations
 
 import hashlib
@@ -23,9 +21,7 @@ def _id(value, field: str) -> int:
 
 
 class Webhook:
-    """Validate raw deliveries without any GitHub, worker, or bot calls.
-
-    ``apply(delivery_id, event, payload, received_at)`` must atomically record the
+    """``apply(delivery_id, event, payload, received_at)`` must atomically record the
     delivery and accepted state update, returning True for new work or False for
     an already committed delivery. It must raise on rollback/failure and must
     not perform external calls. Keep its lock timeout short enough to finish
@@ -58,7 +54,6 @@ class Webhook:
         expected = "sha256=" + hmac.new(self._secret, body, hashlib.sha256).hexdigest()
         if not isinstance(signature, str) or not re.fullmatch(r"sha256=[0-9a-f]{64}", signature) or not hmac.compare_digest(expected, signature):
             return 401
-        # Delivery metadata and JSON are intentionally examined only after HMAC.
         delivery = values.get("x-github-delivery", "")
         if not isinstance(delivery, str) or len(delivery) != 36:
             return 400

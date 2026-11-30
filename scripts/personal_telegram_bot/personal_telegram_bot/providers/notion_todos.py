@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-# Bread statuses that mean a task no longer needs attention.
 TERMINAL_STATUSES = ["Done", "DNF", "Delegated", "Cancelled"]
 
 
@@ -21,11 +20,7 @@ class Task:
 
 
 def build_open_tasks_filter(today: date) -> dict:
-    """Open (non-terminal) Bread tasks due today or earlier.
-
-    Notion date filters skip pages with an empty Date, so dateless tasks are
-    naturally excluded from the digest.
-    """
+    # Notion date filters already exclude pages with an empty Date.
     return {
         "and": [
             {"property": "Date", "date": {"on_or_before": today.isoformat()}},
@@ -59,7 +54,6 @@ def parse_task(page: dict) -> Task:
 
 
 def split_by_due(tasks: list[Task], today: date) -> tuple[list[Task], list[Task]]:
-    """Split into (overdue, due_today). A range that reaches today counts as due today."""
     overdue = [t for t in tasks if t.effective_due and t.effective_due < today]
     due_today = [t for t in tasks if t.effective_due and t.effective_due >= today]
     return overdue, due_today

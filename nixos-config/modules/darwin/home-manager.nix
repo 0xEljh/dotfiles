@@ -51,8 +51,7 @@ in
         fi
       '';
 
-      # Marked broken Oct 20, 2022 check later to remove this
-      # https://github.com/nix-community/home-manager/issues/3344
+      # Workaround for https://github.com/nix-community/home-manager/issues/3344
       manual.manpages.enable = false;
     };
   };
@@ -69,8 +68,4 @@ in
       }
     ];
   };
-
-  # yabai and skhd are configured in accessibility.nix
-  # This ensures stable paths at /usr/local/bin/ are used for TCC permissions
-
 }

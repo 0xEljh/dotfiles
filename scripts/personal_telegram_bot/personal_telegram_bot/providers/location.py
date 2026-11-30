@@ -1,11 +1,3 @@
-"""Reduce OwnTracks place events into dwell-per-place and a per-hour place.
-
-`place_enter` / `place_leave` transitions bound a place session; `place_present`
-pings (region-stamped locations) confirm presence and fill gaps when a
-transition was missed. Output is raw context — dominant place per clock-hour and
-seconds-per-place — for refining the activity classification in a later phase.
-"""
-
 from __future__ import annotations
 
 from collections import defaultdict
@@ -25,9 +17,7 @@ MAX_PLACE_SESSION_HOURS = 16.0
 def _place_segments(
     db: LifeEventsDB, day_start: datetime, day_end: datetime, tz: ZoneInfo
 ) -> list[tuple[str, datetime, datetime]]:
-    """(place, start, end) segments overlapping [day_start, day_end). Built by
-    walking events: enter/present open or switch the current place, leave closes
-    it. A margin pulls in the session that was already open at midnight."""
+    # Include sessions already open at midnight.
     margin = timedelta(hours=MAX_PLACE_SESSION_HOURS)
     events: list[LifeEvent] = db.events_between(
         day_start - margin, day_end + margin, source="owntracks"
@@ -51,15 +41,14 @@ def _place_segments(
         if event.event_type == "place_leave":
             if current is not None and current[0] == place:
                 close(moment)
-        else:  # place_enter / place_present: you are in `place` from `moment`
+        else:
             if current is None:
                 current = (place, moment)
             elif current[0] != place:
                 close(moment)
                 current = (place, moment)
-            # same place already open: extend implicitly (keep the start)
 
-    if current is not None:  # dangling open session
+    if current is not None:
         close(min(day_end, current[1] + timedelta(hours=MAX_PLACE_SESSION_HOURS)))
 
     clipped = []
@@ -71,8 +60,6 @@ def _place_segments(
 
 
 def place_for_hours(db: LifeEventsDB, wake_date: date, tz: ZoneInfo) -> dict[int, str]:
-    """Dominant place for each clock-hour of `wake_date` (the place with the most
-    presence, if it reaches LOCATION_HOUR_MIN_MINUTES)."""
     day_start = datetime.combine(wake_date, time.min, tzinfo=tz)
     day_end = day_start + timedelta(days=1)
     segments = _place_segments(db, day_start, day_end, tz)
@@ -95,7 +82,7 @@ def place_for_hours(db: LifeEventsDB, wake_date: date, tz: ZoneInfo) -> dict[int
 
 
 def dwell_for_date(db: LifeEventsDB, wake_date: date, tz: ZoneInfo) -> dict[str, float]:
-    """Seconds spent per place on `wake_date`."""
+    """Return dwell times in seconds."""
     day_start = datetime.combine(wake_date, time.min, tzinfo=tz)
     day_end = day_start + timedelta(days=1)
     dwell: dict[str, float] = defaultdict(float)
@@ -109,12 +96,6 @@ def current_place(
     now: datetime,
     max_staleness: timedelta = timedelta(hours=6),
 ) -> str | None:
-    """The place you are in *now*: the most recent enter/present that hasn't been
-    closed by a `place_leave`, provided its signal is within `max_staleness`. None
-    if you've left, the last signal is too old (sparse pings → "unknown, not
-    home"), or there's nothing. Only events at or before `now` are considered, so
-    a future-dated ping (clock skew / redelivery) can't rewrite the present — the
-    same idempotency the morning wake gate relies on."""
     events = db.events_between(
         now - max_staleness, now + timedelta(seconds=1), source="owntracks"
     )
@@ -129,6 +110,6 @@ def current_place(
         if event.event_type == "place_leave":
             if current == place:
                 current = None
-        else:  # place_enter / place_present
+        else:
             current = place
     return current

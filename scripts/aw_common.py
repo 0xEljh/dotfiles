@@ -1,11 +1,3 @@
-"""
-Shared constants and helpers for ActivityWatch sync/export scripts.
-
-Used by `aw_notion_sync.py` and `aw_analytics_export.py`. Pure stdlib only;
-not independently executable. Lives next to its consumers so `uv run` (which
-prepends the script's directory to `sys.path[0]`) can resolve the import.
-"""
-
 from __future__ import annotations
 
 import os
@@ -17,24 +9,18 @@ from datetime import datetime, timedelta
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
-# ============================================================================
-# Module-level config
-# ============================================================================
 
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Journal timezone: the timezone used for defining "a day".
 TARGET_TZ = ZoneInfo(os.getenv("TARGET_TZ", "Asia/Singapore"))
 
-# Where ActivityWatch JSON dumps live (defaults to scripts/aw-data/).
 AW_DATA_DIR = os.getenv("AW_DATA_DIR", os.path.join(_THIS_DIR, "aw-data"))
 
-# Telegram bot project that owns phone/sleep life-event reducers.
 BOT_DIR = os.path.join(_THIS_DIR, "personal_telegram_bot")
 
 
 def botctl_summary(subcommand: str, date_str: str) -> dict | None:
-    """Run a token-free `botctl <subcommand> --date D --json` summary."""
+    # Phone and sleep summaries use the bot's local records without a Telegram token.
     try:
         proc = subprocess.run(
             [
@@ -79,14 +65,7 @@ def fetch_phone_hours(date_str: str) -> dict[int, dict[str, float]]:
     }
 
 
-# ============================================================================
-# Constants: app/site classification
-# ============================================================================
-
-# Apps considered as "coding tools" (terminals, IDEs, editors).
-# Cross-platform: Linux, macOS, Windows.
 CODING_APPS = {
-    # Terminals (Linux/macOS)
     "kitty",
     "terminal",
     "iterm2",
@@ -94,22 +73,18 @@ CODING_APPS = {
     "warp",
     "hyper",
     "wezterm",
-    # Terminals (Windows)
     "windowsterminal",
     "powershell",
     "pwsh",
     "cmd",
     "conhost",
-    # VS Code variants
     "code",
     "vscode",
     "visual studio code",
     "code - insiders",
-    # AI-powered IDEs
     "windsurf",
     "cursor",
     "devin",
-    # Other editors/IDEs
     "vim",
     "nvim",
     "neovim",
@@ -124,7 +99,6 @@ CODING_APPS = {
     "jupyter-notebook",
     "jupyter notebook",
     "marimo",
-    # Development tools
     "docker",
     "postman",
     "insomnia",
@@ -134,10 +108,7 @@ CODING_APPS = {
     "pgadmin",
 }
 
-# Terminal apps - need title inspection to determine actual tool.
-# Includes cross-platform variants (Linux/macOS/Windows).
 TERMINAL_APPS = {
-    # Linux/macOS
     "kitty",
     "terminal",
     "iterm2",
@@ -148,7 +119,6 @@ TERMINAL_APPS = {
     "gnome-terminal",
     "konsole",
     "xterm",
-    # Windows
     "windowsterminal",
     "powershell",
     "pwsh",
@@ -157,60 +127,44 @@ TERMINAL_APPS = {
     "windows terminal",
 }
 
-# Patterns in terminal window titles that indicate specific coding tools.
-# Maps pattern (lowercase) -> tool display name.
-# Order matters: more specific patterns should come first.
+# First match wins; put more specific title patterns first.
 TERMINAL_TOOL_PATTERNS = {
-    # Claude Code TUI patterns (unicode spinners and modified indicators)
     "✳ ": "Claude Code",  # Modified indicator (asterisk-like)
     "⠐ ": "Claude Code",  # Braille dot spinner (running state)
     "⠂ ": "Claude Code",  # Braille dot spinner (alternate state)
-    "claude code": "Claude Code",  # Explicit Claude Code mention
-    # OpenCode patterns
+    "claude code": "Claude Code",
     "opencode": "OpenCode",
-    "oc |": "OpenCode",  # OpenCode short prefix (pipe separator)
-    "oc:": "OpenCode",  # OpenCode short prefix (colon separator)
-    "| opencode": "OpenCode",  # OpenCode suffix pattern (e.g., "Config | OpenCode")
-    # Editors
+    "oc |": "OpenCode",
+    "oc:": "OpenCode",
+    "| opencode": "OpenCode",
     "nvim": "Neovim",
     "neovim": "Neovim",
     "vim": "Vim",
-    "hx ": "Helix",  # helix editor
+    "hx ": "Helix",
     "helix": "Helix",
-    # Git/Docker TUIs
     "lazygit": "LazyGit",
     "lazydocker": "LazyDocker",
-    # System monitors
     "htop": "htop",
     "btop": "btop",
-    # AI coding assistants (CLI/TUI)
     "aider": "Aider",
     "gemini-cli": "Gemini CLI",
     "goose": "Goose",
-    # SSH/Remote patterns
     "ssh ": "SSH",
     "kitten ssh": "SSH",
     "[ssh:": "SSH",  # VS Code/Windsurf remote indicator
 }
 
-# AI Chat websites - for tracking AI assistant usage.
 AI_CHAT_SITES = {
-    # OpenAI
     "chatgpt.com",
     "chat.openai.com",
-    # Anthropic
     "claude.ai",
     "claude.com",
-    # Google
     "gemini.google.com",
     "bard.google.com",
     "aistudio.google.com",
-    # xAI
     "grok.com",
-    # Perplexity
     "perplexity.ai",
     "www.perplexity.ai",
-    # Other AI chats
     "t3.chat",
     "poe.com",
     "you.com",
@@ -222,13 +176,11 @@ AI_CHAT_SITES = {
     "copilot.microsoft.com",
 }
 
-# AI Chat desktop apps - for tracking AI assistant usage from native apps.
 AI_CHAT_APPS = {
-    "claude",  # Claude desktop app
-    "chatgpt",  # ChatGPT desktop app
+    "claude",
+    "chatgpt",
 }
 
-# Planning/architecting apps - note-taking, knowledge management, thinking tools.
 PLANNING_APPS = {
     "notion",
     "logseq",
@@ -264,7 +216,6 @@ DEV_TOOL_SITES = {
     "lore.kernel.org": "Linux Kernel Mailing List",
 }
 
-# Browser-based planning/research sites observed in ActivityWatch data.
 PLANNING_SITES = {
     "notion.so": "Notion",
     "docs.google.com": "Google Docs",
@@ -306,27 +257,21 @@ JUPYTER_LOCAL_PATH_PREFIXES = (
     "/tree",
 )
 
-# Apps to exclude from activity tracking (system processes, idle indicators).
-# Cross-platform: macOS, Linux, Windows.
 EXCLUDED_APPS = {
-    # macOS
     "loginwindow",  # macOS lock screen / sleep state
-    "screensaverengine",  # macOS screensaver
+    "screensaverengine",
     "screeninactivity",  # Idle state indicator
-    # Windows
     "explorer",  # Task View, Task Switching, Program Manager
     "searchhost",  # Windows Search
     "shellexperiencehost",  # Windows Shell
-    "lockapp",  # Lock screen
+    "lockapp",
     "systemsettings",  # Settings app during idle
     # Games / shared-computer noise
     "forzahorizon6",
 }
 
 
-# Phone apps that fold into the desktop work categories. Most relevant apps
-# already overlap by name (Claude → AI_CHAT_APPS, Notion/Obsidian → PLANNING_APPS,
-# VS Code → CODING_APPS); these are the mobile-only extras with no desktop twin.
+# Mobile-only additions to the desktop categories.
 PHONE_CODING_APPS = {
     "termux",
     "termius",
@@ -334,7 +279,7 @@ PHONE_CODING_APPS = {
     "connectbot",
     "pydroid 3",
     "pydroid",
-    "github",  # GitHub mobile
+    "github",
     "working copy",
     "spck editor",
     "acode",
@@ -342,18 +287,13 @@ PHONE_CODING_APPS = {
     "dcoder",
 }
 PHONE_PLANNING_APPS = {
-    "gemini",  # Google Gemini app
+    "gemini",
     "perplexity",
     "copilot",
     "poe",
 }
 
 
-# ============================================================================
-# Display-name dispatch tables
-# ============================================================================
-
-# Coding-app normalized name -> display name. Falls back to app.title().
 CODING_APP_DISPLAY_NAMES: dict[str, str] = {
     "code": "VS Code",
     "vscode": "VS Code",
@@ -369,8 +309,7 @@ CODING_APP_DISPLAY_NAMES: dict[str, str] = {
     "marimo": "Marimo",
 }
 
-# AI-chat display rules: ordered list of (substring, display_name) tuples.
-# Order matters - first match wins. More specific entries should come first.
+# First matching substring wins.
 AI_CHAT_DISPLAY_RULES: list[tuple[str, str]] = [
     ("chat.z.ai", "Z.ai Chat"),
     ("chatgpt", "ChatGPT"),
@@ -387,7 +326,6 @@ AI_CHAT_DISPLAY_RULES: list[tuple[str, str]] = [
     ("poe", "Poe"),
 ]
 
-# AI chat desktop app -> display name. Falls back to app.title().
 AI_CHAT_APP_DISPLAY_NAMES: dict[str, str] = {
     "claude": "Claude",
     "chatgpt": "ChatGPT",
@@ -395,13 +333,10 @@ AI_CHAT_APP_DISPLAY_NAMES: dict[str, str] = {
 
 
 def coding_app_display_name(normalized_app: str) -> str:
-    """Return the display name for a coding app. Falls back to title-cased app name."""
     return CODING_APP_DISPLAY_NAMES.get(normalized_app, normalized_app.title())
 
 
 def ai_chat_display_name_from_site(ai_site: str) -> str:
-    """Map a known AI chat site to its display name.
-    Falls back to the domain head (e.g. 'you' for you.com)."""
     site_low = ai_site.lower()
     for needle, label in AI_CHAT_DISPLAY_RULES:
         if needle in site_low:
@@ -410,12 +345,10 @@ def ai_chat_display_name_from_site(ai_site: str) -> str:
 
 
 def ai_chat_app_display_name(normalized_app: str) -> str:
-    """Return the display name for an AI chat desktop app."""
     return AI_CHAT_APP_DISPLAY_NAMES.get(normalized_app, normalized_app.title())
 
 
 def match_ai_chat_site(domain: str) -> str | None:
-    """Return the display name if `domain` matches a known AI chat site, else None."""
     d = domain.lower()
     for ai_site in AI_CHAT_SITES:
         if is_domain_or_subdomain(d, ai_site):
@@ -423,19 +356,12 @@ def match_ai_chat_site(domain: str) -> str | None:
     return None
 
 
-# ============================================================================
-# Helpers: time, app names, AFK filtering, web heuristics
-# ============================================================================
-
-
 def parse_timestamp(ts_str: str) -> datetime:
-    """Parse ISO8601 timestamp to datetime in journal timezone."""
     dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
     return dt.astimezone(TARGET_TZ)
 
 
 def get_event_time_range(event: dict) -> tuple[datetime, datetime] | tuple[None, None]:
-    """Get start and end datetime for an event."""
     ts_str = event.get("timestamp", "")
     if not ts_str:
         return None, None
@@ -537,10 +463,6 @@ def filter_events_by_afk(events: list, not_afk_periods_by_host: dict) -> list:
 
 
 def normalize_app_name(app: str) -> str:
-    """Normalize app name for cross-platform consistency.
-    - Strips .exe suffix (Windows)
-    - Converts to lowercase
-    """
     app = app.lower()
     if app.endswith(".exe"):
         app = app[:-4]
@@ -548,10 +470,6 @@ def normalize_app_name(app: str) -> str:
 
 
 def phone_app_category(app: str) -> str | None:
-    """Categorise a phone app into the SAME work buckets as the desktop
-    classifier, reusing the desktop taxonomy where names overlap plus the mobile
-    supplement. Returns 'coding' (→ Deep Work), 'planning' (→ Shallow Work), or
-    None (comms/social/uncategorised — counts as activity but not work)."""
     name = normalize_app_name(app)
     if name in CODING_APPS or name in PHONE_CODING_APPS:
         return "coding"
@@ -561,7 +479,6 @@ def phone_app_category(app: str) -> str | None:
 
 
 def detect_terminal_tool(title: str) -> str | None:
-    """Detect which coding tool is being used in a terminal based on window title."""
     title_lower = title.lower()
     for pattern, tool_name in TERMINAL_TOOL_PATTERNS.items():
         if pattern in title_lower:

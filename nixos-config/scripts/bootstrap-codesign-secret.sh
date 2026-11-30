@@ -1,20 +1,6 @@
 #!/bin/sh -e
-# One-time bootstrap for Approach B: capture the local `nix-codesign` identity
-# (cert + private key) from the login keychain and store it as a sops-encrypted
-# binary secret at secrets/darwin/nix-codesign.p12. After this, every
-# `build-switch` imports it into the System keychain automatically (see
-# modules/darwin/accessibility.nix) and the yabai/skhd Accessibility grant
-# persists across rebuilds and across machines that hold a registered key.
-#
-# Prereqs:
-#   - The nix-codesign identity already exists in your login keychain.
-#   - The Mac's age recipient is registered in nixos-config/.sops.yaml
-#     (host_darwin_macbook) — already done.
-#   - `sops` on PATH (it is, via modules/shared/packages.nix).
-#
-# Run from the repo:  sh nixos-config/scripts/bootstrap-codesign-secret.sh
 
-REPO_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)   # -> nixos-config/
+REPO_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 OUT="$REPO_DIR/secrets/darwin/nix-codesign.p12"
 TMP=/tmp/nix-codesign-bootstrap.p12
 

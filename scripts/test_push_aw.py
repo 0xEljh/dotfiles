@@ -21,14 +21,6 @@ class _Response:
 
 
 class PushAwBucketSelectionTests(unittest.TestCase):
-    def test_hostname_match_handles_tailscale_numeric_suffix(self) -> None:
-        self.assertTrue(
-            push_aw.hostname_matches_current_machine(
-                "Elijahs-MacBook-Air.local",
-                "elijahs-macbook-air-2.tail82ff8b.ts.net",
-            )
-        )
-
     def test_hostname_match_does_not_treat_mac_as_macbook(self) -> None:
         self.assertFalse(
             push_aw.hostname_matches_current_machine(

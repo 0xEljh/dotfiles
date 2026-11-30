@@ -27,7 +27,6 @@ let
     bun = buildBun;
     rev = "a6b15d3";
   } // lib.optionalAttrs stdenv.hostPlatform.isLinux {
-    # Recomputed for the pinned source and Bun 1.4.4.
     hash = "sha256-PYcpyYP/i0e6ZIt27u1tFYbjU4Cl848w77dU1NiIEls=";
   });
 in
@@ -99,7 +98,6 @@ stdenv.mkDerivation (finalAttrs: {
   installPhase = ''
     runHook preInstall
 
-    # Preserve the complete platform distribution and its relative layout.
     mkdir -p "$out/lib/opencode-v2" "$out/bin"
     cp -r packages/cli/dist/cli-${platform}/. "$out/lib/opencode-v2/"
     chmod +x "$out/lib/opencode-v2/bin/opencode"
@@ -124,7 +122,6 @@ stdenv.mkDerivation (finalAttrs: {
     checkRoot=$(mktemp -d "$TMPDIR/opencode-version.XXXXXXXX")
     mkdir -p "$checkRoot"/{home,config,data,state,cache,runtime,tmp,work}
     chmod 700 "$checkRoot/runtime"
-    # Clear inherited OpenCode overrides and use an empty working directory.
     # --version is the only application invocation permitted during the build.
     actualVersion=$(
       cd "$checkRoot/work"

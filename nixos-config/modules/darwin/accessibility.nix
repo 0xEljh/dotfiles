@@ -1,8 +1,7 @@
 { config, pkgs, lib, ... }:
 
-# Problem: macOS TCC (Transparency, Consent, Control) tracks Accessibility
-# permissions by code signature. Each Nix rebuild creates new store paths
-# with different binaries, invalidating ad-hoc signatures and permissions.
+# macOS ties Accessibility grants to code signatures. Ad-hoc signatures
+# change with the binary; a stable signing identity survives rebuilds.
 
 let
   user = "elijah";
@@ -58,14 +57,8 @@ let
       cp -f "$SRC" "$BIN_PATH"
       chmod 755 "$BIN_PATH"
 
-      # Sign with the named certificate; fall back to ad-hoc only if it is
-      # genuinely absent. NOTE: we intentionally do NOT use `find-identity -v`
-      # here — `-v` filters to *trusted* identities, but a self-signed root is
-      # untrusted by default. Signing works regardless of trust, and the
-      # resulting designated requirement pins the (stable) leaf certificate
-      # hash rather than the per-rebuild cdhash, so TCC grants persist. Gating
-      # on `-v` silently degraded us to ad-hoc signing => permissions reset
-      # every rebuild.
+      # Don't pass -v: it filters out untrusted self-signed identities
+      # even though codesign can use them.
       if security find-identity -p codesigning 2>/dev/null | grep -q "${certName}"; then
         if codesign --force --sign "${certName}" --identifier "${identifier}" "$APP_PATH" 2>/dev/null; then
           echo "Signed ${appName}.app with certificate '${certName}'" >&2
@@ -85,15 +78,7 @@ let
     fi
   '';
 
-  # Import the signing identity into the System keychain (idempotent).
-  # The activation runs as root (`sudo darwin-rebuild switch`), and root's
-  # keychain search list excludes the user login keychain — so the identity
-  # must live in the System keychain to be usable by the signing step below.
-  # We import it from the sops-decrypted .p12 only if it isn't already present;
-  # once imported it persists across rebuilds independent of sops. The secret is
-  # declared in hosts/darwin/secrets.nix (guarded by pathExists), so before it
-  # is bootstrapped this branch degrades to a one-line hint. See also
-  # scripts/bootstrap-codesign-secret.sh.
+  # Activation runs as root, whose search list excludes the user's login keychain.
   ensureSystemKeychainIdentity =
     if config.sops.secrets ? "nix-codesign.p12" then ''
       SECRET_P12="${config.sops.secrets."nix-codesign.p12".path}"
@@ -105,9 +90,7 @@ let
             echo "WARNING: failed to import '${certName}' from $SECRET_P12" >&2
           fi
         else
-          # sops installs the secret in postActivation, which runs AFTER this
-          # extraActivation block; on a fresh machine the first switch won't see
-          # it yet, so a second build-switch picks it up. No-op once imported.
+          # On a fresh machine sops installs the secret later in postActivation.
           echo "NOTE: '${certName}' not in System keychain and $SECRET_P12 not present yet; re-run build-switch once." >&2
         fi
       fi
@@ -135,7 +118,6 @@ let
     fi
   '';
 
-  # Yabai config content (replicating what services.yabai would generate)
   yabaiConfig = pkgs.writeText "yabairc" ''
     #!/usr/bin/env sh
 
@@ -159,7 +141,6 @@ let
 
 in
 {
-  # Disable the built-in services - we'll manage them ourselves
   services.yabai.enable = lib.mkForce false;
   services.skhd.enable = lib.mkForce false;
 
@@ -187,7 +168,7 @@ in
     echo "===================================" >&2
   '';
 
-  # NOTE: yabai must run as user, not root (it refuses to run as root)
+  # yabai refuses to run as root.
   launchd.user.agents.yabai = {
     serviceConfig = {
       Label = "com.koekeishiya.yabai";
@@ -202,7 +183,6 @@ in
       KeepAlive = true;
       RunAtLoad = true;
       ProcessType = "Interactive";
-      # Use user-specific log paths to avoid permission issues
       StandardOutPath = "/tmp/yabai_${user}.out.log";
       StandardErrorPath = "/tmp/yabai_${user}.err.log";
     };
@@ -222,27 +202,22 @@ in
       KeepAlive = true;
       RunAtLoad = true;
       ProcessType = "Interactive";
-      # Use user-specific log paths to avoid permission issues
       StandardOutPath = "/tmp/skhd_${user}.out.log";
       StandardErrorPath = "/tmp/skhd_${user}.err.log";
     };
   };
 
   environment.etc."skhdrc".text = ''
-    # focus movement (use stable path for yabai)
     alt - h : /usr/local/bin/yabai -m window --focus west
     alt - l : /usr/local/bin/yabai -m window --focus east
     alt - k : /usr/local/bin/yabai -m window --focus north
     alt - j : /usr/local/bin/yabai -m window --focus south
 
-    # resize
     shift + alt - h : /usr/local/bin/yabai -m window --resize left:-40:0
     shift + alt - l : /usr/local/bin/yabai -m window --resize right:40:0
 
-    # space management
     alt - return : /usr/local/bin/yabai -m window --toggle zoom-parent
 
-    # restart yabai
     shift + alt - r : launchctl kickstart -k "gui/''${UID}/com.koekeishiya.yabai"
   '';
 }

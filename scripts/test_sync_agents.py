@@ -1,8 +1,4 @@
-"""Black-box tests for shared agent rendering and ownership-safe installation.
-
-Run with PyYAML and tomli_w available to this interpreter, for example:
-    uv run --with pyyaml --with tomli-w python -m unittest scripts.test_sync_agents
-"""
+"""Run with: uv run --with pyyaml --with tomli-w python -m unittest scripts.test_sync_agents"""
 
 import os
 from pathlib import Path
@@ -90,7 +86,6 @@ class Installation:
         self.home = root / "home"
         self.home.mkdir(parents=True)
         (self.source / "shared/agents").mkdir(parents=True)
-        # All native-only source namespaces are optional. Codex is export-only.
 
     def native_source(self, harness):
         return self.source / harness / "agents"
@@ -195,7 +190,6 @@ class SyncAgentsTests(unittest.TestCase):
             self.assertEqual(case.outputs(), before)
         finally:
             private.chmod(0o755)
-        # Once readable, this is a real name collision, not an unrelated note.
         self.assert_rejected(case.run(), mentions="reviewer")
 
     def setUp(self):
@@ -285,7 +279,6 @@ class SyncAgentsTests(unittest.TestCase):
         external.write_bytes(personal.read_bytes())
         (destination / "unowned.toml").symlink_to(external)
         (destination / "dangling.toml").symlink_to(case.root / "missing-personal")
-        # This collides with the shared identity, but is not an input anymore.
         case.native("codex", "different.toml", name="reviewer")
         (case.native_source("codex") / "broken.toml").write_text("not = [valid")
         before_personal = snapshot(case.home / ".codex")
@@ -662,7 +655,6 @@ class SyncAgentsTests(unittest.TestCase):
             external = case.root / harness / case.filename(harness, "unmanaged-link")
             external.parent.mkdir(parents=True)
             external.write_bytes(local_file.read_bytes())
-            # Give the unowned linked agent a different native identity.
             if harness == "claude-code":
                 write_markdown(
                     external, {"name": "unmanaged-link", "description": "Keep link."}
@@ -688,7 +680,6 @@ class SyncAgentsTests(unittest.TestCase):
         shared_source.unlink()
         for source in native_sources.values():
             source.unlink()
-        # An already-missing generated file makes its installed link dangling.
         (case.generated("opencode") / "reviewer.md").unlink()
         case.shared("replacement.md", name="replacement")
         self.assert_success(case.run())

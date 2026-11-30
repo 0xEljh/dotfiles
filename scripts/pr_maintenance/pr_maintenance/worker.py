@@ -3,6 +3,7 @@
 No transport operation accepts shell source, an executable, or a checkout path.
 Unknown execution retains both persistent ownership and the owned checkout.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -360,7 +361,6 @@ class Worker:
 
     def resolve_interrupted(self, attempt: str, *, accept_best_effort: bool = False,
                             accept_sessionless: bool = False, accept_deleted_branch: bool = False, reason: str = "") -> dict:
-        """Locally accept inspected observations, never proof of detached descendant exit."""
         if accept_best_effort is not True:
             raise Blocked("local recovery requires explicit --accept-best-effort")
         if not isinstance(reason, str) or not reason.strip():
@@ -564,8 +564,7 @@ class Worker:
                 raise Blocked("stored attempt is outside configured repository scope")
             if any(expected[side]["repo"].get("private") is not True for side in ("base", "head")):
                 raise Blocked("stored attempt lacks private repository scope")
-            # An immutable-ID metadata lookup is necessary to detect transfer or
-            # visibility changes. Validate it before reading any PR content.
+            # A repository can be transferred or made public after authorization.
             repo = self._github("repositories/" + str(expected["head"]["repo"]["id"]))
             if (repo.get("private") is not True or repo.get("full_name") != repository
                     or repo.get("owner", {}).get("id") != self.config.get("organization_id", 97932676)):
@@ -825,7 +824,6 @@ class Worker:
         if not Runner.review_approved(events, data["candidate_sha"], data["manifest_hash"]):
             raise Blocked("read-only implementation review did not approve exact candidate/scope")
         self._check_scope(spec, data, git)
-        # Cancellation can arrive during verification/review. Never overwrite it.
         with transaction(self.db):
             _, current = self._row(attempt)
             if current["state"] == "cancel_requested":

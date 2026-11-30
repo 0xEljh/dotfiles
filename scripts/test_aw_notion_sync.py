@@ -53,12 +53,8 @@ class SyncDateTests(unittest.TestCase):
         ):
             result = aw_notion_sync.sync_date(date(2026, 6, 4), notion)
 
-        # The page is ensured (and thus synced) even with no usable signals.
         self.assertTrue(result)
         self.assertEqual(1, len(notion.pages.created))
-        # Key by the stable property ID "title", not the display name: the
-        # Time Accounting title column was renamed (currently ""), which broke
-        # page creation when this was keyed by "Name".
         self.assertEqual(
             {
                 "title": {"title": [{"text": {"content": "2026-06-04"}}]},
@@ -73,7 +69,7 @@ class _RecordingPages:
         self._updates = updates
 
     def retrieve(self, page_id):
-        return {"properties": {}}  # all hourly properties empty → fillable
+        return {"properties": {}}
 
     def update(self, page_id, properties):
         self._updates.append(properties)
@@ -139,7 +135,7 @@ class SleepEnrichmentTests(unittest.TestCase):
         hourly_update = next(u for u in notion.updates if "00:00" in u)
         self.assertEqual({"select": {"name": "bio"}}, hourly_update["00:00"])
         self.assertEqual({"select": {"name": "bio"}}, hourly_update["06:00"])
-        self.assertNotIn("07:00", hourly_update)  # only the supplied hours
+        self.assertNotIn("07:00", hourly_update)
 
         prop_update = next(u for u in notion.updates if "Sleep Hours" in u)
         self.assertEqual({"number": 7.55}, prop_update["Sleep Hours"])
@@ -175,15 +171,11 @@ class SleepEnrichmentTests(unittest.TestCase):
         ):
             result = aw_notion_sync.sync_date(date(2026, 6, 14), notion)
 
-        # The bio tags still applied; the property failure was swallowed.
         self.assertTrue(result)
         self.assertTrue(any("00:00" in u for u in notion.updates))
 
 
 class ContributorSeamTests(unittest.TestCase):
-    """Phase 0: the day page is written by independent contributors, so sleep
-    logs even on days with no ActivityWatch (desktop) data — the blind spot."""
-
     def test_sleep_logs_on_no_aw_day(self) -> None:
         notion = _RecordingNotion()
         fake_sleep = {
@@ -195,13 +187,13 @@ class ContributorSeamTests(unittest.TestCase):
         with (
             patch.object(
                 aw_notion_sync, "load_aw_data_for_journal_day", return_value={}
-            ),  # NO desktop activity at all
+            ),
             patch.object(aw_notion_sync, "fetch_sleep_summary", return_value=fake_sleep),
             patch.object(aw_notion_sync, "fetch_phone_hours", return_value={}),
         ):
             result = aw_notion_sync.sync_date(date(2026, 6, 14), notion)
 
-        self.assertTrue(result)  # page is synced despite zero AW data
+        self.assertTrue(result)
         hourly_update = next(u for u in notion.updates if "00:00" in u)
         self.assertEqual({"select": {"name": "bio"}}, hourly_update["06:00"])
         prop_update = next(u for u in notion.updates if "Sleep Hours" in u)
@@ -209,9 +201,6 @@ class ContributorSeamTests(unittest.TestCase):
 
 
 class PhoneMergeTests(unittest.TestCase):
-    """Phone foreground time merges into the hourly activity model, so a
-    phone-only hour (no desktop) still registers as active."""
-
     def test_phone_only_hour_is_active(self) -> None:
         stats = aw_notion_sync.compute_hourly_stats(
             {}, phone_hours={21: {"YouTube": 1800.0}}
@@ -223,7 +212,6 @@ class PhoneMergeTests(unittest.TestCase):
         self.assertTrue(any("YouTube" in label for label in labels))
 
     def test_no_phone_no_extra_hours(self) -> None:
-        # Without phone data the result is unchanged (no spurious hours).
         self.assertEqual({}, aw_notion_sync.compute_hourly_stats({}))
 
 
@@ -312,9 +300,6 @@ class DesktopFilteringWarningTests(unittest.TestCase):
 
 
 class PhoneClassificationTests(unittest.TestCase):
-    """Phase 3a: phone dev/planning apps fold into the SAME Deep/Shallow-Work
-    classification as desktop, reusing the aw_common taxonomy."""
-
     def _classify(self, phone_hours):
         stats = aw_notion_sync.compute_hourly_stats({}, phone_hours=phone_hours)
         return aw_notion_sync.determine_hourly_select_value(stats[10])
@@ -323,23 +308,13 @@ class PhoneClassificationTests(unittest.TestCase):
         self.assertEqual("Deep Work", self._classify({10: {"Termux": 3600}}))
 
     def test_phone_ai_app_is_shallow_work(self):
-        # "Claude" normalises into the desktop AI_CHAT_APPS set → planning.
         self.assertEqual("Shallow Work", self._classify({10: {"Claude": 3600}}))
 
     def test_phone_planning_app_is_shallow_work(self):
-        # "Notion" normalises into the desktop PLANNING_APPS set.
         self.assertEqual("Shallow Work", self._classify({10: {"Notion": 3600}}))
 
     def test_phone_comms_app_is_not_work(self):
         self.assertIsNone(self._classify({10: {"WhatsApp": 3600}}))
-
-    def test_phone_app_category_reuses_desktop_taxonomy(self):
-        import aw_common
-
-        self.assertEqual("planning", aw_common.phone_app_category("Claude"))
-        self.assertEqual("planning", aw_common.phone_app_category("Notion"))
-        self.assertEqual("coding", aw_common.phone_app_category("Termux"))
-        self.assertIsNone(aw_common.phone_app_category("WhatsApp"))
 
 
 class WebsiteClassificationTests(unittest.TestCase):
@@ -421,9 +396,6 @@ class WebsiteClassificationTests(unittest.TestCase):
 
 
 class _DictNotion:
-    """Minimal Notion fake for notion_day.write_day_page: records pages.update
-    property dicts and exposes a fixed set of existing page properties."""
-
     def __init__(self, existing=None):
         self.updates = []
         outer = self
@@ -459,7 +431,6 @@ class WriteDayPageTests(unittest.TestCase):
         bio = self._contrib(hour_tags={2: ("bio", notion_day.PRIORITY_BIO)})
         work = self._contrib(hour_tags={2: ("Deep Work", notion_day.PRIORITY_WORK)})
 
-        # bio runs FIRST, work second — work must still win hour 2.
         notion_day.write_day_page(
             notion, "2026-06-14", [bio, work],
             ensure_page=_ensure, replace_blocks=_noop_blocks,

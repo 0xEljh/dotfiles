@@ -6,20 +6,8 @@
 #     "python-dotenv",
 # ]
 # ///
-"""Land Notion "Paper Inbox" captures into the digital garden.
-
-Queries the Paper Inbox database for rows whose Status is not "landed",
-appends each as a per-paper block to the matching topic note
-(content/posts/<topic-slug>.mdx, created from a template if new), downloads
-sketch attachments into public/field-sketches/, commits, pushes to master —
-and only then flips the row to landed. The deploy timer on sleeper-service
-picks the push up and the stub goes live.
-
-Deliberately mechanical: reaction text is copied verbatim, never rewritten
-(voice charter). Rows are marked landed only after a successful push; a
-failed push leaves them pending, and the content-based idempotency guard
-makes the retry safe. Works in its own clone (GARDEN_BRIDGE_DIR), never the
-serving checkout — digital-garden-deploy hard-resets that one.
+"""Use a separate clone: digital-garden-deploy hard-resets the serving checkout.
+The deploy timer on sleeper-service publishes the push. Keep reactions verbatim.
 """
 
 import os
@@ -146,7 +134,6 @@ def extract_row(page: dict) -> PaperRow:
 
 
 def query_pending(notion: Client, datasource_id: str) -> list:
-    """All rows not yet landed — including rows where Status was never set."""
     pending_filter = {
         "or": [
             {"property": PROP_STATUS, "select": {"does_not_equal": STATUS_LANDED}},
@@ -186,7 +173,6 @@ def download_file(url: str, dest: Path) -> None:
 
 
 def land_row(row: PaperRow, repo_dir: Path, site_url: str, today: str) -> str | None:
-    """Append the row to its topic note. Returns the live URL, or None if skipped."""
     topic_slug = slugify(row.topic) or DEFAULT_TOPIC
     note_path = repo_dir / "content" / "posts" / f"{topic_slug}.mdx"
     arxiv_id = parse_arxiv_id(row.link)

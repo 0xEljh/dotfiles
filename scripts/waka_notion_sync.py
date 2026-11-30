@@ -7,16 +7,6 @@
 # ]
 # ///
 
-"""
-WakaTime -> Notion sync script.
-Fetches coding time from WakaTime and updates Notion page property.
-
-Supports:
-- Timezone-aware journal days (TARGET_TZ env var)
-- Sliding window: updates today + yesterday (if within FREEZE_HOURS)
-- CLI flags: --yesterday, --date YYYY-MM-DD for manual backfills
-"""
-
 import os
 import sys
 import argparse
@@ -33,23 +23,15 @@ WAKATIME_API_KEY = os.getenv("WAKATIME_API_KEY")
 NOTION_API_KEY = os.getenv("NOTION_TIME_ACCOUNTANT_SECRET")
 NOTION_DATASOURCE_ID = os.getenv("NOTION_TIME_ACCOUNTING_DATASOURCE_ID")
 
-# Journal timezone: the timezone used for defining "a day" in Notion
-# Should match your WakaTime account timezone setting
 TARGET_TZ = ZoneInfo(os.getenv("TARGET_TZ", "Asia/Singapore"))
 
-# How many hours into "today" we continue to update "yesterday"
 FREEZE_HOURS = int(os.getenv("FREEZE_HOURS", "2"))
 
 
 def sync_date(target_date: date, notion: Client) -> bool:
-    """
-    Sync WakaTime data for a specific date to Notion.
-    Returns True on success, False on failure.
-    """
     date_str = target_date.strftime("%Y-%m-%d")
     print(f"\nSyncing WakaTime for: {date_str}")
 
-    # WakaTime Fetch
     wt_url = "https://wakatime.com/api/v1/users/current/summaries"
     try:
         resp = requests.get(wt_url, params={
@@ -65,7 +47,6 @@ def sync_date(target_date: date, notion: Client) -> bool:
         print(f"WakaTime Error: {e}")
         return False
 
-    # Notion Update
     try:
         pages = notion.data_sources.query(
             data_source_id=NOTION_DATASOURCE_ID,
@@ -88,20 +69,11 @@ def sync_date(target_date: date, notion: Client) -> bool:
 
 
 def determine_dates_to_sync(args) -> list[date]:
-    """
-    Determine which dates to sync based on CLI args and freeze rule.
-    
-    Priority:
-    1. --date: sync exactly that date
-    2. --yesterday: sync yesterday only
-    3. Default: sync today, and yesterday if within FREEZE_HOURS
-    """
     now = datetime.now(TARGET_TZ)
     today = now.date()
     yesterday = today - timedelta(days=1)
     
     if args.date:
-        # Explicit date backfill
         try:
             target = datetime.strptime(args.date, "%Y-%m-%d").date()
             print(f"Manual backfill requested for: {target}")
@@ -114,7 +86,6 @@ def determine_dates_to_sync(args) -> list[date]:
         print(f"Yesterday-only mode requested")
         return [yesterday]
     
-    # Default: sliding window with freeze rule
     dates = [today]
     
     if now.hour < FREEZE_HOURS:
@@ -154,19 +125,15 @@ Examples:
     print(f"Journal timezone: {TARGET_TZ}")
     print(f"Current time: {datetime.now(TARGET_TZ).strftime('%Y-%m-%d %H:%M:%S %Z')}")
     
-    # Determine which dates to sync
     dates_to_sync = determine_dates_to_sync(args)
     
-    # Connect to Notion once
     notion = Client(auth=NOTION_API_KEY)
     
-    # Sync each date
     results = []
     for target_date in dates_to_sync:
         success = sync_date(target_date, notion)
         results.append((target_date, success))
     
-    # Summary
     print(f"\nSync complete:")
     for d, success in results:
         status = "✓" if success else "✗"

@@ -1,7 +1,3 @@
-"""Weekly papers dispatch: nudges refinement of unrefined Paper Inbox sightings
-(Status select ≠ "landed"). Deduped once per ISO week via the StateDB; the
-integration is optional, so missing Notion config is a quiet no-op."""
-
 from dataclasses import replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -13,7 +9,7 @@ from personal_telegram_bot.providers import paper_inbox
 
 TZ = ZoneInfo("Asia/Singapore")
 NOW = datetime(2026, 7, 4, 9, 0, tzinfo=TZ)  # ISO week 2026-W27
-NEXT_WEEK = NOW + timedelta(days=7)  # ISO week 2026-W28
+NEXT_WEEK = NOW + timedelta(days=7)
 
 
 def _cfg(tmp_path):
@@ -69,7 +65,7 @@ def test_sends_once_then_dedupes_within_iso_week(tmp_path, monkeypatch):
 
     assert first is True
     assert second is False
-    assert next_week is True  # new ISO week → new dispatch
+    assert next_week is True
     assert len(sent) == 2
     assert "week 27" in sent[0]
     assert "2 papers to review" in sent[0]
@@ -84,7 +80,6 @@ def test_dry_run_prints_but_does_not_send_or_record(tmp_path, monkeypatch, capsy
     assert digests.deliver_papers_digest(cfg, trigger="timer", dry_run=True, now=NOW) is True
     assert sent == []
     assert "Mamba" in capsys.readouterr().out
-    # Not recorded, so a real send still goes through afterwards.
     assert digests.deliver_papers_digest(cfg, trigger="timer", now=NOW) is True
     assert len(sent) == 1
 
@@ -118,9 +113,6 @@ def test_zero_pending_sends_clear_one_liner(tmp_path, monkeypatch):
     assert "Paper inbox clear" in sent[0]
 
 
-# --- format_papers: terse dispatch, HTML-escaped, footer links ---
-
-
 def test_format_papers_escapes_and_links():
     out = format_papers(
         ["Q&A over graphs"],
@@ -130,7 +122,7 @@ def test_format_papers_escapes_and_links():
     )
     assert "1 paper to review · week 27" in out
     assert "• Q&amp;A over graphs" in out
-    assert "https://notion.so/inbox?x=1&amp;y=2" in out  # & is HTML-escaped
+    assert "https://notion.so/inbox?x=1&amp;y=2" in out
     assert "https://0xeljh.com/posts" in out
 
 

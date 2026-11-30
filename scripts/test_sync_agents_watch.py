@@ -1,5 +1,3 @@
-"""Exercise watcher recovery and serialized concurrent syncs in an isolated home."""
-
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import os
@@ -183,7 +181,6 @@ class SyncLifecycleTests(unittest.TestCase):
             self.save("pilot", "recovered")
             self.wait_for(lambda: self.prompt_is("recovered"))
 
-            # A rename removes the old exported identity and its installed link.
             self.save("renamed", "after rename")
             renamed = self.output.with_name("renamed.toml")
             installed_renamed = self.installed.with_name("renamed.md")

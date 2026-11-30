@@ -1,24 +1,9 @@
-# age recipients for sops-encrypted secrets under secrets/.
-#
-# Host keys are the machines' SSH ed25519 host keys converted with ssh-to-age;
-# sops-nix derives the matching age identity from /etc/ssh/ssh_host_ed25519_key
-# on that host at activation time. Host private keys never leave their machine.
-# The user key lives at ~/.config/sops/age/keys.txt on sleeper-service
-# (generated 2026-06-11); it exists so secrets can be edited with `sops`.
-#
-# To register another host (the WSL machine, the Mac, ...), run ON that host:
-#   ssh-to-age < /etc/ssh/ssh_host_ed25519_key.pub
-# add the printed key here, reference it in the matching rule, then run
-#   sops updatekeys secrets/<host>/<file>
+# Key registration and rotation: secrets/README.md
 keys:
   - &user_elijah age1ptuayprnecag3e3spdhfvaa70654dyzcguexa4sr7xrl32j8sp0qw360ne
   - &host_sleeper_service age1jpj9umjvcfphhdtf8kxjyah6m8g4mqwgrghxfvp5eunyp2d8qufsswd42m
-  # WSL inside central-node (hostname/tailnet `contents-may-differ`),
-  # registered 2026-06-12.
+  # contents-may-differ, inside central-node
   - &host_wsl age12t298h9gsmu3j8lpw0ywpzggzl7sfcsv0ts7kz9yqfdp72e03auq0hjnl2
-  # MacBook host key, derived from /etc/ssh/ssh_host_ed25519_key via ssh-to-age.
-  # Registered 2026-06-16 so the Mac can self-decrypt secrets at activation.
-  # (sshd need not be reachable — the key is read locally on the Mac.)
   - &host_darwin_macbook age16avslew3l70z6zarh2cclldxglql45hxfux0mutwkjxplu4g4f5q5m38c4
 
 creation_rules:
@@ -37,7 +22,6 @@ creation_rules:
       - age:
           - *user_elijah
           - *host_darwin_macbook
-  # Shared secrets readable by every registered machine.
   - path_regex: secrets/[^/]+$
     key_groups:
       - age:

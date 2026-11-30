@@ -37,9 +37,6 @@ in
     watch.enable = true;
   };
 
-  # Supervise `opencode serve` so a fully-dead daemon auto-restarts and the
-  # process gets a clean environment each boot (replaces the ad-hoc,
-  # 2-day-uptime daemon that hit a stale-worker race). Localhost-only.
   services.opencodeServe = {
     enable = true;
     host = "127.0.0.1";
@@ -93,7 +90,6 @@ in
     '';
   };
 
-  # Inherit shared programs - neovim config is managed separately via symlink
   programs = lib.recursiveUpdate shared-programs {
     git = git-wsl-config;
 
@@ -102,9 +98,7 @@ in
     # the `nix-index` package: it conflicts with this module's wrapper.
     nix-index-database.comma.enable = true;
 
-    # Periodic GC. WSL is the only host without nix.gc.automatic (darwin and
-    # sleeper-service set it in their host configs), so enabling nh clean here
-    # fills that gap without double-collecting elsewhere.
+    # WSL lacks the system GC used on the other hosts.
     nh.clean = {
       enable = true;
       extraArgs = "--keep 5 --keep-since 30d";

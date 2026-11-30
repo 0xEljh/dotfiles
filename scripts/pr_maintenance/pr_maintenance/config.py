@@ -50,7 +50,6 @@ DEFAULTS = {
 
 
 def validate_github(config: dict) -> None:
-    """Validate authentication and scope even when execution is disabled."""
     if config.get("github_auth", "app") not in ("app", "gh"):
         raise ValueError("github_auth must be app or gh; authentication never falls back")
     days = config.get("recent_interaction_days")

@@ -98,7 +98,6 @@ def test_duplicate_delivery_is_idempotent(server):
 
 
 def test_owntracks_transition_stored_and_returns_array(server):
-    # OwnTracks expects a 2xx with a (possibly empty) JSON array of commands.
     status, body = _request(
         server,
         "POST",
@@ -152,7 +151,6 @@ def test_healthz(server):
 def test_redact_token_hides_secret():
     assert TOKEN not in redact_token(f"/ingest/saa/{TOKEN}")
     assert "<token>" in redact_token(f"/ingest/saa/{TOKEN}")
-    # Also inside a full request log line, the form journald sees.
     line = f'"POST /ingest/saa/{TOKEN} HTTP/1.1" 200 -'
     assert TOKEN not in redact_token(line)
     assert redact_token("/healthz") == "/healthz"
@@ -213,8 +211,6 @@ def test_bad_token_does_not_fire_wake(wake_server):
     assert wake_server.wake_calls == []
 
 
-# --- wake_should_fire: the [floor, ceiling) local-hour gate ---
-
 SGT = ZoneInfo("Asia/Singapore")
 
 
@@ -243,7 +239,6 @@ def test_wake_predawn_alarm_dismiss_blocked():
 
 
 def test_wake_ceiling_is_exclusive():
-    # 11:00 belongs to the noon fallback, not the wake path.
     e = _saa_event("sleep_tracking_stopped", datetime(2026, 6, 16, 11, 0, tzinfo=SGT))
     assert not wake_should_fire(e, SGT, 7, 11)
 
@@ -273,8 +268,7 @@ def test_wake_non_trigger_event_never_fires():
 
 @pytest.fixture
 def gated_wake_server(tmp_path):
-    # Empty window [0, 0): nothing ever fires, regardless of wall clock — proves
-    # the gate is wired into do_POST (the open-gate path is covered by wake_server).
+    # Keep the gate closed regardless of the wall clock.
     calls = []
     srv = build_server(
         bind="127.0.0.1",
@@ -300,6 +294,5 @@ def test_gate_blocks_live_stop_but_still_stores(gated_wake_server):
     )
 
     assert gated_wake_server.wake_calls == []
-    # Gating suppresses the digest, not the event: the stop is still stored so
-    # the sleep reducer can close its interval; only the prompt is deferred.
+    # The sleep reducer still needs this stop to close its interval.
     assert len(_stored(gated_wake_server)) == 1

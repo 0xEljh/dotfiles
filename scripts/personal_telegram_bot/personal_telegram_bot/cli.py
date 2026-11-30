@@ -68,9 +68,6 @@ def send_papers(cfg: Config, args) -> int:
 
 
 def run_sleep_summary(args) -> int:
-    """Emit the sleep summary for a date as JSON or text. Deliberately does NOT
-    build a full Config (no Telegram token) so the Notion sync — which runs
-    under dotfiles-sync.service without the bot secret — can call it."""
     import json
     import os
     from pathlib import Path
@@ -117,8 +114,6 @@ def run_sleep_summary(args) -> int:
 
 
 def run_phone_summary(args) -> int:
-    """Emit per-hour phone app-usage for a date as JSON or text. Token-free, like
-    sleep-summary, so the Notion sync can call it without the bot secret."""
     import json
     import os
     from collections import defaultdict
@@ -167,8 +162,6 @@ def run_phone_summary(args) -> int:
 
 
 def run_location_summary(args) -> int:
-    """Emit per-hour dominant place + dwell-per-place for a date as JSON or text.
-    Token-free, like sleep-summary, so the Notion sync can call it."""
     import json
     import os
     from pathlib import Path
@@ -532,7 +525,6 @@ def run_tpot_seed(cfg: Config, args) -> int:
 
 
 def report_plain(args) -> int:
-    """One-shot private adapter: stdin text in, JSON ID or safe error out."""
     from .telegram_api import (
         PLAIN_REPORT_LIMIT,
         ReportDeliveryError,
@@ -550,7 +542,6 @@ def report_plain(args) -> int:
             validate_private_owner(cfg.telegram_token, cfg.default_chat_id, cfg.allowed_user_ids)
             result = {"destination_valid": True}
         else:
-            # Bound stdin and reject, rather than silently discard, extra text.
             text = sys.stdin.read(PLAIN_REPORT_LIMIT + 1)
             message_id = send_plain_report(
                 cfg.telegram_token, cfg.default_chat_id, text, allowed_user_ids=cfg.allowed_user_ids,
@@ -651,7 +642,7 @@ def main(argv: list[str] | None = None) -> int:
 
         return notify_main(["--env-file", str(args.env_file)])
 
-    # Token-free path: must not construct Config (which requires the bot secret).
+    # dotfiles-sync.service runs these summaries without the Telegram secret.
     if args.command == "sleep-summary":
         return run_sleep_summary(args)
     if args.command == "phone-summary":

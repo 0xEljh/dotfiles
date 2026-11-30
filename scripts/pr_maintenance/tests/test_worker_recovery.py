@@ -458,7 +458,6 @@ class RecoveryPublicationTests(Repository):
     def test_real_git_retargeted_or_unreadable_remote_cannot_release_ownership(self):
         git(self.ops.path, "remote", "set-url", "origin", str(self.root / "missing.git"))
         self.assert_remote_rejection()
-        # Even if the expected remote agrees, failed fetches remain inconclusive.
         self.ops.remote = str(self.root / "missing.git")
         self.assert_remote_rejection()
 

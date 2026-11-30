@@ -728,7 +728,7 @@ def test_paused_private_workflow_reports_complete_ticks_without_replaying_attemp
 
     class GitHub:
         def repositories(self):
-            return []  # The repository is no longer in the private inventory.
+            return []
 
     outbox = DurableOutbox(c.db)
     service = Service(c, GitHub(), None, outbox, now=lambda: 2000)
@@ -932,7 +932,6 @@ def test_merged_unattempted_workflow_reports_once_with_earlier_queue_blocker(tmp
     c.db.execute("INSERT INTO queue_waits VALUES (?,?,?)", (101,
                  canonical({"repository": "EigenformAI/test", "number": 1,
                             "stage": "deep_modules", "attempt_id": owner["attempt_id"]}), 1001))
-    # Keep the reason for the earlier wait even after its owner is resolved.
     c.accept_status(owner["attempt_id"], {"state": "blocked", "quiescent": True,
                     "publication_state": "not_published"})
     c.observe(pr(101, ref="other", number=2) | {"state": "closed", "merged": True}, 2200)

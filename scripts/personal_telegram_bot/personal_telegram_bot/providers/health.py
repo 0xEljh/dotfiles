@@ -98,7 +98,6 @@ def run_all(
 def diff_transitions(
     previous: Mapping[str, str], results: Iterable[CheckResult]
 ) -> list[Transition]:
-    """Notify on state changes and new failures; new healthy checks are silent."""
     transitions = []
     for result in results:
         old = previous.get(result.name)

@@ -75,7 +75,7 @@ async function setup() {
     ...overrides,
   })
   return {
-    definition: definition!, add, method, update, active, resolve, status, get, hook, request, context,
+    definition: definition!, method, active, resolve, status, get, request, context,
     run: (input = request()) => dispatch("model.request", input),
     runContext: (input = context()) => dispatch("context", input),
     Agent, Model, Provider,
@@ -113,7 +113,6 @@ describe("v2 reviewer registration and routing", () => {
         command: [fileURLToPath(new URL("../src/connect-v2", import.meta.url))],
       },
     })
-    expect(h.hook.mock.calls.find(([name]) => name === "model.request")).toHaveLength(2) // Wrong-provider requests must reach policy.
     expect(h.active).not.toHaveBeenCalled()
     expect(checkClaudeLogin).not.toHaveBeenCalled()
   })

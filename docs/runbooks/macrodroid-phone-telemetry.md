@@ -1,9 +1,7 @@
 # Runbook — MacroDroid phone telemetry (re-setup)
 
-After a MacroDroid reinstall/reset the **`phone`** event stream stops (OwnTracks
-location and Sleep-as-Android are separate apps and keep working). This restores
-it from scratch, now with a **screen-off** signal so the usage reducer stops
-attributing idle time to whatever app was open when you pocketed the phone.
+After a MacroDroid reinstall, recreate the macros below. OwnTracks and
+Sleep-as-Android do not need to be reconfigured.
 
 All macros POST JSON to the public ingest endpoint:
 
@@ -25,9 +23,6 @@ or Android will throttle the triggers.
 
 ## Macro 1 — App foreground (per-app usage)
 
-The core usage signal: one POST per app switch; the reducer infers each app's
-duration from the gap to the next event.
-
 - **Trigger:** *Application Launched* → **All applications** (Pro also exposes a
   "Foreground app changed" trigger; either works).
 - **Action:** *HTTP Request* (POST), URL above, body:
@@ -41,11 +36,7 @@ Insert MacroDroid's magic-text variables for the launched app's **name** and
 *Application Launched* trigger exposes). `app` is **required**; `package` is
 optional but improves launcher/system-UI filtering.
 
-## Macro 2 — Screen on/off (the idle fix)
-
-Without this, the last app before the screen turns off keeps accruing time until
-your next pickup (capped, but still inflated). Sending `screen_off` lets the
-reducer close that session exactly.
+## Macro 2 — Screen on/off
 
 - **Triggers:** *Device Events → Display OFF* and *Display ON* (two triggers, one
   macro, or two macros).
@@ -58,9 +49,6 @@ reducer close that session exactly.
 ```json
 { "event": "screen_on" }
 ```
-
-(`screen_on` is also stored — it's the future "pickup" signal for
-first-pickup-after-wake; harmless now.)
 
 ---
 
@@ -77,10 +65,3 @@ botctl phone-summary --date $(date +%F) --json
    show up as boundaries (they carry no app time of their own).
 3. Or watch ingest logs: `journalctl -u personal-telegram-bot-ingest -f`
    (the token is redacted to `<token>` in the logs).
-
-## Notes
-
-- The endpoint accepts `event` ∈ `app_foreground` (needs `app`), `screen_on`,
-  `screen_off`, `unlocked`. Anything else 400s.
-- Redelivery is idempotent per (event, second, app), so an occasional retry macro
-  is safe.

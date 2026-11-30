@@ -34,7 +34,6 @@ def previous_hour(now: datetime) -> datetime:
 def check_aw_freshness(
     data_dir: Path, max_age_hours: float, now_ts: float | None = None
 ) -> CheckResult:
-    """Health check: the newest aw-data dump must be younger than max_age_hours."""
     now_ts = now_ts if now_ts is not None else datetime.now().timestamp()
     files = list(Path(data_dir).glob("aw_*.json"))
     if not files:
@@ -70,7 +69,6 @@ def stale_aw_reminder_window_key(
     systematic_after_hours: float = DEFAULT_SYSTEMATIC_AFTER_HOURS,
     reminder_every_hours: int = DEFAULT_STALE_REMINDER_HOURS,
 ) -> str | None:
-    """Return a dedupe key for sustained aw-data failures, otherwise None."""
     if result.name != "aw-data" or result.ok:
         return None
     stale_hours = stale_aw_hours(existing_row, now)
@@ -86,7 +84,6 @@ def stale_aw_reminder_transition(
     now: datetime,
     systematic_after_hours: float = DEFAULT_SYSTEMATIC_AFTER_HOURS,
 ) -> Transition | None:
-    """Build a stable fail->fail reminder once aw-data staleness is systematic."""
     stale_hours = stale_aw_hours(existing_row, now)
     if result.name != "aw-data" or result.ok:
         return None
@@ -133,7 +130,6 @@ def build_hour_report(
 
 
 def _aw_module():
-    """Import aw_notion_sync from scripts/ to reuse its loading + classification."""
     if str(SCRIPTS_DIR) not in sys.path:
         sys.path.insert(0, str(SCRIPTS_DIR))
     import aw_notion_sync
@@ -142,7 +138,6 @@ def _aw_module():
 
 
 def classify_previous_hour(now: datetime, *, ai_report_min_seconds: float = 60) -> HourReport | None:
-    """Report the previous hour's classified work or recorded AI-chat usage."""
     aw = _aw_module()
     target = previous_hour(now)
     all_data = aw.load_aw_data_for_journal_day(target.date())

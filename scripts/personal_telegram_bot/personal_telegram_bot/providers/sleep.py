@@ -1,10 +1,3 @@
-"""Reduce Sleep as Android lifecycle events into sleep intervals.
-
-Two consumers: the morning digest wants "the night I just woke from"
-(now-relative), and the Notion daily sync wants "the night attributed to
-calendar date D" plus which of D's clock-hours were spent asleep.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -15,12 +8,8 @@ from ..life_events import LifeEventsDB
 
 # Longer pairs are treated as tracking left running, not sleep.
 MAX_PLAUSIBLE_SLEEP_HOURS = 16
-# Shorter pairs are treated as a tracking blip or nap, not a night's sleep — the
-# user is reliably asleep at least this long. Filters out the over-sensitive
-# short intervals automatic tracking produces.
+# Automatic tracking also picks up naps and false starts.
 MIN_PLAUSIBLE_SLEEP_HOURS = 3
-# An hour counts as "asleep" for the Notion overlay if at least this much of it
-# overlaps the sleep interval (mirrors the AW hourly thresholds' coarseness).
 SLEEPING_HOUR_MIN_MINUTES = 30.0
 
 
@@ -35,7 +24,6 @@ class SleepSummary:
 
 
 def duration_hm(seconds: float) -> str:
-    """Compact human duration: 7h33m / 8h / 45m."""
     hours, minutes = divmod(round(seconds / 60), 60)
     if hours and minutes:
         return f"{hours}h{minutes}m"
@@ -45,15 +33,14 @@ def duration_hm(seconds: float) -> str:
 
 
 def _pair_intervals(events) -> list[tuple[datetime, datetime]]:
-    """Pair start/stop events chronologically. Repeated starts keep the
-    earliest (tracking restarted mid-sleep); orphan stops are dropped."""
     intervals: list[tuple[datetime, datetime]] = []
     pending_start: datetime | None = None
     for event in events:
         if event.event_type == "sleep_tracking_started":
+            # Tracking can restart mid-sleep without a real awakening.
             if pending_start is None:
                 pending_start = event.observed_at
-        else:  # sleep_tracking_stopped
+        else:
             if pending_start is not None and event.observed_at > pending_start:
                 intervals.append((pending_start, event.observed_at))
             pending_start = None
@@ -79,8 +66,6 @@ def _completed_intervals(
 
 
 def sleep_for_date(db: LifeEventsDB, wake_date: date, tz: ZoneInfo) -> SleepSummary | None:
-    """Main sleep attributed to `wake_date`: the longest completed interval
-    that ENDS on that date. Used for daily accounting (Notion, the digest)."""
     window_start = datetime.combine(wake_date - timedelta(days=1), time.min, tzinfo=tz)
     window_end = datetime.combine(wake_date + timedelta(days=1), time.min, tzinfo=tz)
     candidates = [
@@ -95,16 +80,12 @@ def sleep_for_date(db: LifeEventsDB, wake_date: date, tz: ZoneInfo) -> SleepSumm
 
 
 def last_night_sleep(db: LifeEventsDB, now: datetime) -> SleepSummary | None:
-    """The night just woken from — the main sleep ending on today's date."""
     return sleep_for_date(db, now.date(), now.tzinfo)
 
 
 def sleeping_hours_for_date(
     db: LifeEventsDB, wake_date: date, tz: ZoneInfo
 ) -> list[int]:
-    """Clock-hours (0–23) of `wake_date` that the main sleep interval covers by
-    at least SLEEPING_HOUR_MIN_MINUTES. Typically the early-morning hours; the
-    pre-midnight tail belongs to the prior calendar day and is not tagged here."""
     summary = sleep_for_date(db, wake_date, tz)
     if summary is None:
         return []
@@ -123,7 +104,6 @@ def sleeping_hours_for_date(
 def split_interval_by_day(
     start: datetime, end: datetime, tz: ZoneInfo
 ) -> list[tuple[date, float]]:
-    """Split an interval at journal-day boundaries, for daily accounting."""
     parts: list[tuple[date, float]] = []
     cursor = start.astimezone(tz)
     end = end.astimezone(tz)

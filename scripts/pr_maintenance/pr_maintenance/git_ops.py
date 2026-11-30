@@ -1,4 +1,3 @@
-"""Owned-clone Git operations. Nothing in this module selects a developer checkout."""
 from __future__ import annotations
 
 import os
@@ -37,7 +36,6 @@ def repository_url(repo: dict) -> str:
 
 
 def current_base_snapshot(pr: dict, evidence: dict) -> dict:
-    """Derive an execution snapshot from the exact live base ref, not PR history."""
     try:
         if (not isinstance(evidence, dict) or not isinstance(evidence.get("object"), dict)
                 or evidence.get("ref") != "refs/heads/" + pr["base"]["ref"]
@@ -107,7 +105,6 @@ class GitOps:
                 *, before_checkout: Callable[[], None] | None = None) -> None:
         sha(head_sha)
         sha(base_sha)
-        # Existing directories are retained, never reset, cleaned, or reused.
         self.path.mkdir(mode=0o700, parents=True, exist_ok=False)
         self.run("init", "--quiet")
         self.run("remote", "add", "origin", self.remote)
@@ -197,7 +194,6 @@ class GitOps:
 
     def closed_pr_nonpublication(self, number: int, head_branch: str, base_branch: str,
                                  start: str, base_head: str, candidate: str) -> dict:
-        """Observe an unchanged retained PR head and current base, never publish."""
         if type(number) is not int or number <= 0:
             raise Blocked("closed PR recovery requires a numeric PR number")
         start, base_head, candidate = sha(start), sha(base_head), sha(candidate)

@@ -16,8 +16,6 @@ class WorkerOffline(RuntimeError):
 
 
 class SSHWorker:
-    """Only a fixed helper and config path enter the remote shell command."""
-
     def __init__(self, config: dict):
         self.config = config
         for key in ("worker_host", "worker_user"):

@@ -1,5 +1,3 @@
-"""One-shot owner notifications: validation, plain rendering, and bounded delivery."""
-
 from __future__ import annotations
 
 import asyncio

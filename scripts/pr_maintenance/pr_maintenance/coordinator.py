@@ -149,7 +149,6 @@ class Coordinator:
                              "spec": json.loads(row["spec"] or "{}")} for row in rows]
 
     def in_scope(self, pr: dict) -> bool:
-        """Optional scope is exact numeric identity, independent of auth mode."""
         repository = pr.get("base", {}).get("repo", {})
         if self.config.get("private_repositories_only", False):
             head_repository = pr.get("head", {}).get("repo") or {}
@@ -330,7 +329,6 @@ class Coordinator:
             return spec
 
     def attach_feedback(self, attempt_id: str, snapshot: dict):
-        # Fetch outside the transaction, then seal once before the first SSH call.
         with transaction(self.db):
             attempt = self.attempt(attempt_id)
             if attempt["submitted"] or attempt["spec"].get("feedback") is not None:

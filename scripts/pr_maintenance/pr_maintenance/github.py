@@ -1,8 +1,4 @@
-"""GET-only GitHub reads with explicit App or acknowledged personal authentication.
-
-Personal credentials remain powerful; only this client's requests are GET-only.
-Neither authentication mode falls back to the other.
-"""
+"""Read-only client behavior does not narrow a personal credential's permissions."""
 
 from __future__ import annotations
 
@@ -43,7 +39,7 @@ class GitHubError(RuntimeError):
 
 
 class RequestBudgetExceeded(GitHubError):
-    """Defer discovery; a partially consumed iterator is not a successful scan."""
+    pass
 
 
 class IntegrationRemoved(GitHubError):
@@ -77,13 +73,7 @@ def _headers(value) -> dict[str, str]:
 
 
 class GitHub:
-    """One bounded polling pass; the coordinator owns durable scan cursors.
-
-    Exhaust an inventory iterator before committing its baseline or scan cursor.
-    Budget, pagination, authentication, and transport failures propagate rather
-    than looking like an empty final page. Recreate the client for a new request
-    budget. ``retry_at`` lets the coordinator persist throttling across passes.
-    """
+    """Exhaust an inventory iterator before committing its baseline or scan cursor."""
 
     def __init__(self, config: dict, *, opener=None, clock=None):
         validate_github(config)
@@ -447,7 +437,6 @@ class GitHub:
         return result, headers
 
     def get(self, path: str, params: dict | None = None):
-        """GET JSON from this API origin only; no arbitrary HTTP method exists."""
         return self._get(path, params)[0]
 
     def request(self, path: str, *, params: dict | None = None):
@@ -515,11 +504,6 @@ class GitHub:
                 yield self._identity(item)
 
     def recent_interactions(self, since: float, until: float) -> set[int]:
-        """Contributions in both the latest 300 account events and the time window.
-
-        Feed timestamps need not be ordered. Eligibility is recomputed each poll,
-        without retaining evidence that has fallen outside the feed's boundary.
-        """
         if self.auth != "gh" or self.config.get("recent_interaction_days") is None:
             raise GitHubError("recent interactions require an enabled personal account activity filter")
         if any(type(value) not in (int, float) or not math.isfinite(value) for value in (since, until)) or since > until:
@@ -546,6 +530,7 @@ class GitHub:
                         or actor["id"] != self.config.get("author_id", DEFAULTS["author_id"])):
                     continue
                 repository = self._identity(event.get("repo"))
+                # Feed timestamps need not be ordered across pages.
                 if since <= _timestamp(event.get("created_at")) <= until:
                     repositories.add(repository["id"])
             url = self._next_link(headers.get("link", ""), url)
@@ -554,7 +539,6 @@ class GitHub:
         return repositories
 
     def get_pr(self, owner_repo: str, number: int) -> dict:
-        """Read PR metadata, resolving the execution base for an open ready PR."""
         repo = self._repo(owner_repo)
         number = _positive_id(number, "PR number")
         result = self._identity(self.get(f"/repos/{repo}/pulls/{number}"))

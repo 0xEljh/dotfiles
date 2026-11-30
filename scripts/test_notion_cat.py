@@ -1,5 +1,3 @@
-"""Consumer-level checks for notion-cat planning and publication."""
-
 import copy
 import io
 import os

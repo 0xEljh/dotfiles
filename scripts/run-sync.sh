@@ -14,16 +14,13 @@ echo "[$(date)] Starting Sync..."
 
 if ! command -v uv &>/dev/null; then
   echo "uv not found in PATH. Installing..."
-  # Note: We rely on the install script adding uv to the PATH for future runs
   curl -LsSf https://astral.sh/uv/install.sh | sh
-  # For this run, we need to explicitly add it if installed for the first time
   export PATH="$HOME/.local/bin:$PATH"
 fi
 
 cd "$SCRIPT_DIR" || exit
 
-# Propagate failures so dotfiles-sync.service enters failed state and the
-# OnFailure= Telegram alert fires; all scripts still run even if one fails.
+# The service sends a Telegram alert on nonzero exit.
 FAILED=""
 
 uv run aw_notion_sync.py || FAILED="$FAILED aw_notion_sync"

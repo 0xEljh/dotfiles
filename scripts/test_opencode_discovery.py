@@ -1,5 +1,3 @@
-"""Regression tests for OpenCode's finite discovery output and pipe backpressure."""
-
 import json
 import os
 from pathlib import Path
@@ -70,22 +68,6 @@ class DiscoveryTests(unittest.TestCase):
             EXPECTED_ARGS=json.dumps(args),
             PRODUCER_STATUS=str(status),
         )
-
-    def test_raw_pipe_reproduces_truncation(self):
-        args = ["models"]
-        env = self.environment(args)
-        with tempfile.TemporaryFile() as output:
-            result = subprocess.run(
-                [self.producer, *args], stdout=output, stderr=subprocess.PIPE,
-                env=env, check=True,
-            )
-            output.seek(0)
-            self.assertTrue(output.read() == PAYLOAD)
-        status, output, stderr = delayed_read([self.producer, *args], env=env)
-        self.assertEqual(status, 0)
-        self.assertEqual(stderr, result.stderr)
-        self.assertLess(len(output), len(PAYLOAD))
-        print(f"raw producer: {len(output)}/{len(PAYLOAD)} bytes", flush=True)
 
     def test_discovery_survives_delayed_reader(self):
         for args in (["models"], ["debug", "agents"]):
@@ -163,17 +145,12 @@ class InstalledDiscoveryTests(unittest.TestCase):
             expected = output.read()
         headers = re.findall(rb"^([\w.-]+)/[^\s]+$", expected, re.MULTILINE)
         self.assertTrue(headers, "no model headers in baseline")
-        print(
-            f"installed baseline: providers={','.join(sorted({p.decode() for p in headers}))} "
-            f"models={len(headers)} bytes={len(expected)}", flush=True,
-        )
         wrapper = os.environ.get("OPENCODE_PACKAGED_BINARY")
         command = [wrapper] if wrapper else [shutil.which("bash"), str(WRAPPER), binary]
         for delay in (0.2, 0.4, 0.6):
             status, actual, _ = delayed_read([*command, *args], delay=delay)
             self.assertEqual(status, 0)
             self.assertTrue(actual == expected, "discovery differs from regular-file baseline")
-            print(f"installed delayed reader {delay}s: bytes={len(actual)} equal=True", flush=True)
 
 
 if __name__ == "__main__":

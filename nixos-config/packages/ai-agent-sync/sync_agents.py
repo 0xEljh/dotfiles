@@ -58,8 +58,6 @@ class SyncError(Exception):
 
 
 class UniqueLoader(yaml.SafeLoader):
-    """Reject duplicate keys instead of silently selecting the last value."""
-
     def construct_mapping(self, node, deep=False):
         self.flatten_mapping(node)
         result = {}
@@ -184,7 +182,6 @@ def render_shared(source):
                         + body
                     )
                     filename = name + ".md"
-                # All outputs use flat names; check the filesystem limit before installation.
                 if len(filename.encode("utf-8")) > 255:
                     raise ValueError(
                         "generated filename exceeds the 255-byte filesystem limit"
@@ -212,7 +209,6 @@ def owned(path, source, generated):
 
 
 def real_parents(path, home):
-    """Never write through a directory symlink inside the selected home."""
     for parent in reversed([path, *path.parents]):
         if parent == home or not parent.is_relative_to(home):
             continue
@@ -239,7 +235,6 @@ def native_identity(path, relative, harness):
 
 
 def entries(root):
-    """Inventory a directory completely or fail, without following child directories."""
     try:
         mode = root.stat().st_mode
     except FileNotFoundError:
@@ -359,7 +354,6 @@ def plan_installation(source_root, home, rendered):
         for relative in plan.links:
             if not plan.migrate:
                 real_parents(destination / relative.parent, home)
-            # Check directory casing and file/directory prefix conflicts as well.
             for other in paths:
                 rel = relative.as_posix().casefold()
                 if other != rel and (
@@ -418,7 +412,6 @@ def atomic_link(path, target):
 def install(plans):
     for plan in plans:
         if plan.migrate:
-            # Only remove the link, never its source directory.
             if (
                 not plan.destination.is_symlink()
                 or link_target(plan.destination) != plan.source
@@ -467,7 +460,6 @@ def install(plans):
 
 
 def seed_native(source_root, home):
-    """Seed legacy links when sync is disabled, without adopting existing entries."""
     for harness, location in HARNESSES.items():
         if location is None:
             continue
@@ -496,7 +488,6 @@ def unique_json_object(pairs):
 
 
 def validate_claude_agents(plans, catalog_path):
-    """Check the proposed OpenCode definitions against the installed SDK package."""
     try:
         catalog = json.loads(
             catalog_path.read_text(encoding="utf-8"),

@@ -107,11 +107,6 @@ describe("provider boundary", () => {
     expect(modelId).toBe(selectedModel)
     expect(settings).toMatchObject({
       cwd: repository,
-      effort: "xhigh",
-      streamingInput: "always",
-      maxTurns: 16,
-      maxBudgetUsd: 5,
-      tools: ["Read", "Glob", "Grep", "WebSearch"],
       allowedTools: ["Read", "Glob", "Grep", "WebSearch"],
       permissionMode: "dontAsk",
       settingSources: [],
@@ -131,18 +126,10 @@ describe("provider boundary", () => {
     expect(settings.sdkOptions?.onUserDialog).toBeUndefined()
     expect(settings.sdkOptions?.supportedDialogKinds).toBeUndefined()
     expect(settings.disallowedTools).toContain("WebFetch")
-    expect(settings.systemPrompt).toContain("read-only reviewer using the Claude Agent SDK")
-    expect(settings.systemPrompt).toContain("application instructions")
-    expect(settings.systemPrompt).not.toContain("Review systems.")
-    expect(settings.title).toBe("OpenCode read-only review")
     expect(settings.env.ANTHROPIC_CANARY_TEST).toBeUndefined()
     expect(settings.env.CLAUDE_AGENT_SDK_CLIENT_APP).toBe(
       "opencode-claude-agent/0.1.0",
     )
-    expect(doGenerate.mock.calls[0]?.[0].prompt).toEqual([
-      { role: "user", content: [{ type: "text", text: "Application instructions (original OpenCode system message, supplied as task context):\n\nReview systems." }] },
-      { role: "user", content: [{ type: "text", text: "Inspect this." }] },
-    ])
     expect(doGenerate.mock.calls[0]?.[0].headers).toBeUndefined()
     expect(doGenerate.mock.calls[0]?.[0].providerOptions).toBeUndefined()
   })

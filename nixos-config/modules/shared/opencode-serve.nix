@@ -5,18 +5,12 @@ let
 
   homeDir = config.home.homeDirectory;
   user = config.home.username;
-  # Follow the shared CLI selection unless an explicit server override is set.
   opencodePkg =
     if cfg.package != null then cfg.package
     else config.aiTools.opencodePackage;
 
   opencodeWrapper = pkgs.writeShellApplication {
     name = "opencode-serve-wrapper";
-    # opencode is an agent: it shells out to git (snapshots), ripgrep, the
-    # user's shell, node, and whatever a project's tools need. Systemd user
-    # services start with an empty PATH on NixOS, so we bring the core tools
-    # explicitly AND append the user profile so project toolchains resolve
-    # exactly as they do in an interactive shell.
     runtimeInputs = [
       opencodePkg
       pkgs.git
@@ -33,8 +27,7 @@ let
       pkgs.fzf
     ] ++ lib.optional cfg.useTailscaleServe pkgs.tailscale;
     text = ''
-      # Append the user profile paths so opencode sees every tool the user
-      # has installed (uv, cargo, docker, python, ...), not just the core set.
+      # Systemd does not inherit the shell's PATH; projects may need user-installed tools.
       export PATH="$PATH:${homeDir}/.nix-profile/bin:/etc/profiles/per-user/${user}/bin:/run/current-system/sw/bin:/run/wrappers/bin"
     '' + lib.optionalString cfg.useTailscaleServe ''
       if [ -z "''${OPENCODE_SERVER_PASSWORD:-}" ]; then

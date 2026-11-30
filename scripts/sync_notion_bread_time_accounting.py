@@ -38,8 +38,6 @@ def main():
             print(f"No Time accounting page found for today, {today_str}")
             return
 
-        # get the bread pages which fit the filter condition of containing today in the date range
-        # and that are DONE.
 
         bread_pages = notion.data_sources.query(
             data_source_id=NOTION_BREAD_DATASOURCE_ID,
@@ -83,13 +81,10 @@ def main():
             print(f"No completed tasks in the tasks data source on {today_str}")
             return
 
-        # Extract page IDs from bread pages to create relation
         bread_page_ids = [{"id": page["id"]} for page in bread_pages]
 
-        # Get the Time Accounting page ID
         time_accounting_page_id = time_accounting_page[0]["id"]
 
-        # Update the Time Accounting page's "Tasks" relation property
         notion.pages.update(
             page_id=time_accounting_page_id,
             properties={
