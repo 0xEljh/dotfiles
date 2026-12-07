@@ -1,6 +1,82 @@
+import json
 from datetime import datetime
+from subprocess import CompletedProcess
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 from personal_telegram_bot.cli import FAILURE_ALERT_WINDOW_HOURS, failure_window_key
+
+
+def test_pr_worker_alert_rearms_after_successful_monitor_run(tmp_path, monkeypatch):
+    from personal_telegram_bot import cli
+
+    cfg = SimpleNamespace(db_path=tmp_path / "bot.db", tz=ZoneInfo("UTC"))
+    args = SimpleNamespace(unit="pr-maintenance-health.service", dry_run=False, force=False)
+    monkeypatch.setenv("MONITOR_INVOCATION_ID", "a" * 32)
+    sent = []
+    monkeypatch.setattr(cli, "_deliver", lambda _cfg, text, _dry_run: sent.append(text))
+    monkeypatch.setattr(cli.socket, "gethostname", lambda: "sleeper-service")
+    failure_time = 2_500_000
+    recoveries = [(1_000_000, "success-1")]
+
+    def journal(argv, **_kwargs):
+        if f"_SYSTEMD_INVOCATION_ID={'a' * 32}" in argv:
+            message = json.dumps({"paging_issue_codes": ["worker_transport_failures"]})
+            output = json.dumps({"MESSAGE": message, "__REALTIME_TIMESTAMP": str(failure_time)}) if "json" in argv else message
+            return CompletedProcess(argv, 0, stdout=output)
+        assert "JOB_RESULT=done" in argv
+        until = next((arg.removeprefix("--until=@") for arg in argv if arg.startswith("--until=@")), None)
+        cursor = next(cursor for at, cursor in reversed(recoveries) if until is None or at / 1e6 <= float(until))
+        return CompletedProcess(argv, 0, stdout=json.dumps({"__CURSOR": cursor}))
+
+    monkeypatch.setattr("subprocess.run", journal)
+    assert cli.send_failure(cfg, args) == 0
+    assert len(sent) == 1
+    recoveries.append((3_000_000, "success-2"))
+    assert cli.send_failure(cfg, args) == 0  # Late delivery of the old failure.
+    assert len(sent) == 1
+    failure_time = 4_000_000
+    assert cli.send_failure(cfg, args) == 0
+    assert len(sent) == 2
+    assert all("worker unreachable" in text and "contents-may-differ" in text for text in sent)
+
+
+def test_pr_monitor_uses_generic_alert_for_mixed_failures(tmp_path, monkeypatch, capsys):
+    from personal_telegram_bot import cli
+
+    cfg = SimpleNamespace(db_path=tmp_path / "bot.db", tz=ZoneInfo("UTC"))
+    args = SimpleNamespace(unit="pr-maintenance-health.service", dry_run=True, force=False)
+    monkeypatch.setenv("MONITOR_INVOCATION_ID", "a" * 32)
+    message = json.dumps({"paging_issue_codes": ["worker_transport_failures", "other_failure"]})
+    report = json.dumps({"MESSAGE": message, "__REALTIME_TIMESTAMP": "2500000"})
+    monkeypatch.setattr("subprocess.run", lambda argv, **_: CompletedProcess(argv, 0, stdout=report))
+
+    assert cli.send_failure(cfg, args) == 0
+    assert "journalctl -u pr-maintenance-health.service" in capsys.readouterr().out
+
+
+def test_missing_recovery_history_does_not_silence_worker_failure(tmp_path, monkeypatch):
+    from personal_telegram_bot import cli
+
+    cfg = SimpleNamespace(db_path=tmp_path / "bot.db", tz=ZoneInfo("UTC"))
+    args = SimpleNamespace(unit="pr-maintenance-health.service", dry_run=False, force=False)
+    cli.StateDB(cfg.db_path).record_sent("unit-failure", f"{args.unit}/worker-outage/no-prior-success", 101)
+    monkeypatch.setenv("MONITOR_INVOCATION_ID", "a" * 32)
+    report = json.dumps({
+        "MESSAGE": json.dumps({"paging_issue_codes": ["worker_transport_failures"]}),
+        "__REALTIME_TIMESTAMP": "2500000",
+    })
+
+    def journal(argv, **_kwargs):
+        return CompletedProcess(argv, 0, stdout="" if "JOB_RESULT=done" in argv else report)
+
+    sent = []
+    monkeypatch.setattr("subprocess.run", journal)
+    monkeypatch.setattr(cli, "_deliver", lambda _cfg, text, _dry_run: sent.append(text))
+    assert cli.send_failure(cfg, args) == 0
+    assert cli.send_failure(cfg, args) == 0
+    assert len(sent) == 1
+    assert f"journalctl -u {args.unit}" in sent[0]
 
 
 def test_same_window_same_key():

@@ -124,7 +124,7 @@ def test_health_alert_uses_host_label():
 
     text = format_health_alert(transitions, host="contents-may-differ")
 
-    assert text.startswith("disk /: warning on contents-may-differ")
+    assert text.startswith("Low disk space · contents-may-differ / · 81.0% used")
     assert "81.0% used" in text
 
 

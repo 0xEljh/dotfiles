@@ -134,6 +134,9 @@ Use the strict `health` command for a read-only diagnosis:
 
 Check `paging_issue_codes` to see which issues trigger the systemd alert. Read
 `journalctl -u pr-maintenance-health.service -n 50 --no-pager`.
+If the worker connection is the only paging issue and the journal shows a
+previous successful run, Telegram sends one alert until the monitor succeeds
+again. Missing history and other failures use the regular four-hour alert window.
 
 For a private Telegram hold notice, inspect the named attempt. Marking the PR
 draft and ready again does not clear the pause.

@@ -45,6 +45,33 @@ bot token and chat ID from the SOPS-managed
 `/run/secrets/telegram-disk-alert.env` and keeps independent transition state at
 `/var/lib/personal-telegram-bot-disk-health/state.sqlite3`.
 
+## Request a T3 pairing link
+
+1. Connect the client device to Tailscale.
+2. In the bot's owner-only private chat, send `/t3` for sleeper-service or
+   `/t3 contents-may-differ` for the WSL host. WSL must already be running.
+3. Open the link within five minutes. Each device needs its own single-use link.
+
+Treat an unused link like a password. If you shared one by mistake, revoke its
+grant from the host that issued it. If someone already redeemed the link,
+revoke the session instead:
+
+```sh
+t3-operator auth pairing list --json
+t3-operator auth pairing revoke GRANT_ID
+t3-operator auth session list --json
+t3-operator auth session revoke SESSION_ID
+```
+
+From the bot checkout on sleeper-service, run `uv run botctl send t3-link
+--host HOST --dry-run` to check a host without minting or sending a link.
+
+## Share the dev-3000 endpoint
+
+In the owner-only private chat, send `/dev3000` for the current Basic Auth
+credentials or `/dev3000 rotate` to replace them. The host restores the SOPS
+baseline at boot or when `dev-3000-auth-init.service` runs again.
+
 ## Opt in to agent notifications
 
 `notify_user` sends a private one-way message to the owner. Do not use it to

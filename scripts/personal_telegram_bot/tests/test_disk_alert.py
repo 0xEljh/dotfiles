@@ -66,8 +66,8 @@ def test_disk_warning_alerts_once_with_host_label(tmp_path, monkeypatch):
     assert cli.send_disk_health(cfg, args()) == 0
 
     assert len(sent) == 1
-    assert "disk /: warning on contents-may-differ" in sent[0]
-    assert "warning" in sent[0]
+    assert sent[0].startswith("Low disk space · contents-may-differ / · 81.0% used")
+    assert "df -h -- /" in sent[0]
     assert StateDB(cfg.db_path).last_sent("disk-health-alert") is not None
 
 
@@ -87,7 +87,7 @@ def test_disk_warning_escalates_to_critical(tmp_path, monkeypatch):
     cli.send_disk_health(cfg, args())
 
     assert len(sent) == 2
-    assert "critical" in sent[1]
+    assert sent[1].startswith("Disk space critical · contents-may-differ / · 91.0% used")
 
 
 def test_forced_disk_summary_is_not_recorded_as_transition_alert(tmp_path, monkeypatch):

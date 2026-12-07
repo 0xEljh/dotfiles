@@ -385,13 +385,22 @@ def failure_window_key(unit: str, now: datetime) -> str:
 
 
 def send_failure(cfg: Config, args) -> int:
+    from . import pr_health_alert
+
     db = StateDB(cfg.db_path)
-    window_key = failure_window_key(args.unit, datetime.now(cfg.tz))
+    outage = pr_health_alert.worker_outage_key() if args.unit == pr_health_alert.UNIT else None
+    window_key = outage or failure_window_key(args.unit, datetime.now(cfg.tz))
     if not args.force and not args.dry_run and db.was_sent("unit-failure", window_key):
         print(f"Already alerted for {args.unit} in this window ({window_key})")
         return 0
 
-    message_id = _deliver(cfg, format_unit_failure(args.unit, host=socket.gethostname()), args.dry_run)
+    host = socket.gethostname()
+    text = (
+        f"PR improvement worker unreachable · {host}\n"
+        "Repeated connection attempts to contents-may-differ failed."
+        if outage else format_unit_failure(args.unit, host=host)
+    )
+    message_id = _deliver(cfg, text, args.dry_run)
     if not args.dry_run:
         db.record_sent("unit-failure", window_key, message_id)
         db.log_event("unit-failure", {"unit": args.unit})
