@@ -151,7 +151,10 @@ Use the `why` skill to do this.
 
 ### Evidence
 
-For screenshot uploads, load `github-attachments` before asking the user to
+Use before-and-after screenshots when they make the change easier to see. Use a
+short clip when the steps or timing matter.
+
+For screenshots and clips, load `github-attachments` before asking the user to
 upload manually.
 
 Don't spam. The fact that all tests pass is expected. The approach taken to
