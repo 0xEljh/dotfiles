@@ -1,6 +1,6 @@
 import type { FileSystem } from "@opencode/core/filesystem"
 import { describe, expect } from "bun:test"
-import { Context, Deferred, Duration, Effect, Fiber, Layer, LayerMap, RcMap, Schema } from "effect"
+import { Context, Deferred, Duration, Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { LayerNode } from "@opencode/util/effect/layer-node"
@@ -12,7 +12,8 @@ import { Form } from "@opencode/core/form"
 import { Job } from "@opencode/core/job"
 import { Location } from "@opencode/core/location"
 import { LocationActivity } from "@opencode/core/location-activity"
-import { LocationServiceMap, type LocationServices } from "@opencode/core/location-services"
+import type { Instance } from "@opencode/core/instance"
+import { LocationServiceMap } from "@opencode/core/location-services"
 import { Project } from "@opencode/core/project"
 import { ProjectTable } from "@opencode/core/project/sql"
 import { AbsolutePath } from "@opencode/core/schema"
@@ -24,6 +25,7 @@ import { SessionTable } from "@opencode/core/session/sql"
 import { Workspace } from "@opencode/core/workspace"
 import { Document, Info } from "@opencode/schema/config"
 import { ConfigExperimental } from "@opencode/schema/config/experimental"
+import { makeLocationServiceMap } from "./fixture/location-service-map"
 import { testEffect } from "./lib/effect"
 
 const idleTTL = Duration.fromInputUnsafe("16 hours")
@@ -39,7 +41,7 @@ const controls = new Map<string, Control>()
 // Retain execution ownership, forms, jobs, and eviction. Replace only model work.
 const locations = Layer.effect(LocationServiceMap.Service, Effect.gen(function* () {
   const bus = yield* Bus.Service
-  const map = yield* LayerMap.make((location: Location.Ref) => Layer.mergeAll(
+  return yield* makeLocationServiceMap((location: Location.Ref) => Layer.mergeAll(
     Config.testLayer(location.workspaceID === undefined ? [new Document({
       type: "document",
       info: new Info({ experimental: new ConfigExperimental.Info({ location_idle_timeout: idleTTL }) }),
@@ -60,14 +62,7 @@ const locations = Layer.effect(LocationServiceMap.Service, Effect.gen(function* 
     })),
   ).pipe(
     Layer.provideMerge(Form.layer), Layer.provide(Layer.succeed(Bus.Service, bus)), Layer.fresh,
-  ) as unknown as Layer.Layer<LocationServices, FileSystem.DirectoryNotFoundError>, { idleTimeToLive: Duration.infinity })
-  return {
-    ...map,
-    get: (ref: Location.Ref) => map.get(LocationServiceMap.canonical(ref)),
-    contextEffect: (ref: Location.Ref) => map.contextEffect(LocationServiceMap.canonical(ref)),
-    contextEffectOption: (ref: Location.Ref) => map.contextEffectOption(LocationServiceMap.canonical(ref)),
-    invalidate: (ref: Location.Ref) => map.invalidate(LocationServiceMap.canonical(ref)),
-  }
+  ) as unknown as Layer.Layer<Instance.Services, FileSystem.DirectoryNotFoundError>, { idleTimeToLive: Duration.infinity })
 }))
 
 const it = testEffect(AppNodeBuilder.build(LayerNode.group([
@@ -107,19 +102,19 @@ describe("location retention", () => {
       yield* TestClock.adjust("1 minute")
       for (const delay of [Duration.fromInputUnsafe("62 minutes"), longPause]) {
         yield* TestClock.adjust(delay)
-        expect(Array.from(yield* RcMap.keys(map.rcMap))).toContainEqual(ref)
+        expect(yield* map.keys).toContainEqual(ref)
         expect(yield* execution.active).toEqual(new Set([sessionID]))
         expect(interrupted).toEqual([])
         expect((yield* forms.list()).map((form) => form.id)).toEqual(pending ? [pending.id] : [])
       }
-      expect(Array.from(yield* RcMap.keys(map.rcMap))).toEqual([ref])
+      expect(yield* map.keys).toEqual([ref])
       if (stop) expect(yield* execution.interrupt(sessionID)).toBe(true)
       else if (pending) yield* forms.reply({ id: pending.id, answer: { answer: "continue" } })
       else yield* Deferred.succeed(control.finish, undefined)
       expect((yield* Fiber.join(running))._tag).toBe(stop ? "Failure" : "Success")
       expect(yield* execution.active).toEqual(new Set())
       yield* TestClock.adjust(cleanup)
-      expect(Array.from(yield* RcMap.keys(map.rcMap))).toEqual([])
+      expect(yield* map.keys).toEqual([])
     }))
 
   for (const owner of ["shell", "child", "parent"] as const)
@@ -137,24 +132,23 @@ describe("location retention", () => {
       yield* TestClock.adjust("1 minute")
       for (const delay of [Duration.fromInputUnsafe("62 minutes"), longPause]) {
         yield* TestClock.adjust(delay)
-        expect(Array.from(yield* RcMap.keys(map.rcMap))).toContainEqual(ref)
+        expect(yield* map.keys).toContainEqual(ref)
         expect((yield* jobs.get(job.id))?.status).toBe("running")
       }
-      expect(Array.from(yield* RcMap.keys(map.rcMap))).toEqual([ref])
+      expect(yield* map.keys).toEqual([ref])
       yield* Deferred.succeed(finish, "done")
       yield* jobs.wait({ id: job.id })
       yield* TestClock.adjust(cleanup)
-      expect(Array.from(yield* RcMap.keys(map.rcMap))).toEqual([])
+      expect(yield* map.keys).toEqual([])
     }))
 
   it.effect("configured 16 hour idle TTL overrides the unchanged upstream default", () => Effect.gen(function* () {
     const map = yield* LocationServiceMap.Service
     yield* Location.Service.pipe(Effect.provide(map.get(ref)), Effect.scoped)
     yield* Location.Service.pipe(Effect.provide(map.get(sibling)), Effect.scoped)
-    yield* TestClock.adjust("1 minute")
     yield* TestClock.adjust(Duration.subtract(idleTTL, Duration.fromInputUnsafe("1 minute")))
-    expect(Array.from(yield* RcMap.keys(map.rcMap))).toEqual([ref])
+    expect(yield* map.keys).toEqual([ref])
     yield* TestClock.adjust(margin)
-    expect(Array.from(yield* RcMap.keys(map.rcMap))).toEqual([])
+    expect(yield* map.keys).toEqual([])
   }))
 })

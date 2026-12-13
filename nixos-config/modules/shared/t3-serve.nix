@@ -45,10 +45,14 @@ let
     pkgs.bun
     pkgs.bash
     pkgs.coreutils
+    pkgs.gnutar
+    pkgs.gzip
     pkgs.gnumake
     pkgs.gcc
     pkgs.python3
     config.aiTools.opencodePackage
+    pkgs.llm-agents.claude-code
+    pkgs.llm-agents.codex
   ];
 
   staticArgs =

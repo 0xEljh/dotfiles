@@ -66,7 +66,8 @@ local directory.
 ## Understand the changes
 
 Determine the intended base branch and inspect `git diff <base>...HEAD` for the
-full PR change. A diff summary or the latest commit alone is not sufficient.
+full PR change. For a body-only update, inspect the published diff instead.
+A diff summary or the latest commit alone is not sufficient.
 It's best to review the commits and their diffs and then to understand the
 overall blast radius of the changes: read the changed files and the surrounding
 code when the diffs alone don't fully explain the behavior. If available, the
@@ -93,6 +94,12 @@ dependencies, overlap, and merge order. Make those relationships explicit in the
 PR body. Use edits, comments, labels, and linking tools as needed to coordinate
 the requested changes. Treat broad permissions as tools for the assigned task,
 not as instructions to merge or change unrelated PRs.
+
+Before an update, check the live head and base against the handoff. If either
+moved, confirm the update still applies before writing. If given a commit to
+push, push it as-is. When editing the body, start from the latest version and
+keep unrelated text, links, and attachments. Keep draft status unless asked to
+change it.
 
 After publishing, confirm the PR's base, head, body, and current check status.
 

@@ -32,9 +32,13 @@ in
 
 	services.t3Serve = {
 		enable = true;
+		t3Version = "0.1.14";
 		useTailscaleServe = true;
 		tailscaleServePort = 443;
 	};
+	# `t3 serve` prints a startup pairing credential to stdout. Only the
+	# authenticated Telegram command should publish pairing links.
+	systemd.user.services.t3-serve.Service.StandardOutput = "null";
 
 	home = {
 	    username = "${user}";

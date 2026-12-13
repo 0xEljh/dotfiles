@@ -19,20 +19,20 @@ let
     aarch64-darwin = "darwin-arm64";
   }.${stdenv.hostPlatform.system};
   upstreamSource = fetchzip {
-    url = "https://github.com/anomalyco/opencode/archive/a6b15d33daf6ab7d35569f6d711fdb630b9f04e7.tar.gz";
-    hash = "sha256-7vw0TcaFsMN+XbZoU1gwHE1r8ppPPK0CTQqPbVQozT8=";
+    url = "https://github.com/anomalyco/opencode/archive/891bb1ba27226896e237752663fa4d9e5067ed1d.tar.gz";
+    hash = "sha256-PnQXm5mhKi014TBzIMDoiueihZO8Sk7FoP2S3Vlqk44=";
   };
   buildBun = callPackage ./bun-build.nix { };
   nodeModules = callPackage "${upstreamSource}/nix/node_modules.nix" ({
     bun = buildBun;
-    rev = "a6b15d3";
+    rev = "891bb1b";
   } // lib.optionalAttrs stdenv.hostPlatform.isLinux {
-    hash = "sha256-PYcpyYP/i0e6ZIt27u1tFYbjU4Cl848w77dU1NiIEls=";
+    hash = "sha256-mdDpx06d+ua9sjCe5WP1Y+e2CiO0ucWsORkNVeZ/+3g=";
   });
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "opencode-v2";
-  version = "2.3.0";
+  version = "2.4.5";
 
   src = upstreamSource;
 
@@ -82,7 +82,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   buildPhase = ''
     runHook preBuild
-    OPENCODE_TARGET=${platform} bun run --cwd packages/cli script/build.ts --skip-install
+    OPENCODE_TARGET=${platform} bun run --cwd packages/cli script/build.ts --skip-install --skip-ripgrep
     runHook postBuild
   '';
 
