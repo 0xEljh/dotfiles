@@ -52,13 +52,15 @@ failed required checks do not satisfy readiness. Reconcile predecessor updates.
 
 ## Link and hand off
 
-Workers link pull requests in their threads. The coordinator also calls
-`link_pull_request` for every pull request it coordinates, including every layer
-of a stack. Before handoff, call `list_thread_pull_requests` and link any that are
-missing. Report linking failures.
+Workers link pull requests in their threads. The coordinator links every
+pull request it coordinates, including every layer of a stack, using
+`link_pull_request` for one or `link_pull_requests` for several.
+Before handoff, check `list_thread_pull_requests` for missing links.
+Report linking failures.
 
-When monitoring is requested, use `watch_pull_request` and end the turn. Reconcile
-the hosting service's state on wake. Call `unwatch_pull_request` before handoff.
+The coordinator owns monitoring. When requested, use `watch_pull_request`
+and end the turn. Reconcile the hosting service's state on wake.
+Call `unwatch_pull_request` before handoff.
 
 Return descriptive worker and pull request links, verification results, unfinished
 work, and anything requiring attention.
