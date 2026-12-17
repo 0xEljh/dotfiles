@@ -96,13 +96,6 @@ class RunnerTests(unittest.TestCase):
                 run.return_value = subprocess.CompletedProcess([], 0, json.dumps(evidence).encode())
                 self.assertEqual(runner.quiescent("ses_test123", Path.cwd()), descendants is True)
 
-    def test_review_requires_stored_bound_evidence(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "review.jsonl"
-            path.write_text(json.dumps({"type": "text", "part": {"text": json.dumps({"decision": "approve", "candidate_sha": "a" * 40, "manifest_hash": "manifest", "findings": []})}}) + "\n")
-            self.assertTrue(Runner.review_approved(path, "a" * 40, "manifest"))
-            self.assertFalse(Runner.review_approved(path, "b" * 40, "manifest"))
-
 
 class BestEffortRunnerTests(unittest.TestCase):
     def setUp(self):

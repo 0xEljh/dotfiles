@@ -3,6 +3,10 @@
 ## Inspect the deployed private-organization pilot
 
 Inspect the live scope and model settings in `/etc/pr-maintenance/coordinator.json`.
+Check that `models` and `agents` each contain `deep_modules`, `feedback`, and
+`conflicts`. Expect `openai/gpt-6.3-astra#medium` and `build` for each stage.
+The refinement stage (`deep_modules`) uses both `designing-deep-modules` and
+`cleanup-basic`. Verify that the worker can read both skills in `skills_dir`.
 The pilot uses best-effort observations; these cannot prove detached processes stopped.
 
 On sleeper-service, inspect the coordinator's system units:
@@ -114,7 +118,7 @@ if any comparison fails. Backups retain the prior unit definitions and ledgers.
 ## Provision a worker for a new repository
 
 Obtain organization approval for GitHub App read access to Metadata, Contents,
-and Pull requests. Keep the App key and bot token on sleeper-service, outside
+Pull requests, and Checks. Keep the App key and bot token on sleeper-service, outside
 the Nix store. Obtain the worker SSH host key through a trusted channel.
 
 Use a private disposable PR to check the actual worker account's credentials,
@@ -134,6 +138,13 @@ Use the strict `health` command for a read-only diagnosis:
 
 Check `paging_issue_codes` to see which issues trigger the systemd alert. Read
 `journalctl -u pr-maintenance-health.service -n 50 --no-pager`.
+
+If `feedback` is waiting, check whether `feedback_delay` has elapsed since
+eligibility (900 seconds by default). Then check GitHub for outstanding review
+requests, Codex `eyes` reactions, and pending review checks. The coordinator
+waits for those signals to clear even after the delay expires. An empty comment
+list does not skip the stage. The `feedback` agent independently reviews the
+entire PR and fixes valid findings, including those from external reviewers.
 
 For a private Telegram hold notice, inspect the named attempt. Marking the PR
 draft and ready again does not clear the pause.
@@ -183,7 +194,7 @@ detached process could still be running.
 3. On sleeper-service, run the coordinator's `cancel PR_ID --reason '...'` command
    for the held workflow. This revokes future grants. Cancellation remains pending
    until worker ownership is resolved.
-4. Inspect both recorded sessions, their inboxes and child sessions, registered
+4. Inspect all recorded sessions, their inboxes and child sessions, registered
    shells and terminals, the worker unit, and the recorded verification process
    group. Inspect the retained candidate and remote branch.
 5. On contents-may-differ, run:

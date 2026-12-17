@@ -300,9 +300,10 @@ class Service:
             workflow, stages = self.c.workflow(row[0]), self.c.stages(row[0])
             generation = digest([s["active_attempt_id"] for s in stages])[:12]
             unattempted_cancellation = workflow["lifecycle_state"] == "cancelled" and not workflow["has_attempts"]
-            if all(s["state"] in TERMINAL for s in stages[:2]) and not unattempted_cancellation:
-                initial_generation = digest([s["active_attempt_id"] for s in stages[:2]])[:12]
-                self.summary(f"initial:{row[0]}:{initial_generation}", workflow, stages[:2], False)
+            initial = [s for s in stages if s["kind"] in {"deep_modules", "cleanup"}]
+            if all(s["state"] in TERMINAL for s in initial) and not unattempted_cancellation:
+                initial_generation = digest([s["active_attempt_id"] for s in initial])[:12]
+                self.summary(f"initial:{row[0]}:{initial_generation}", workflow, initial, False)
             if all(s["state"] in TERMINAL for s in stages):
                 self.summary(f"final:{row[0]}:{generation}", workflow, stages, True)
             if (workflow["paused_reason"] and workflow["lifecycle_state"] == "paused"
@@ -491,6 +492,30 @@ class Service:
                 # Pin the next attempt to that remote head, never the previous stage's input.
                 if not any(s["active_attempt_id"] and s["state"] not in TERMINAL for s in c.stages(row[0])):
                     c.observe(self.github.get_pr(workflow["repository"], workflow["number"]), self.now())
+                # Leave the head and feedback unpinned until reviewers finish.
+                stage = c.next_stage(row[0])
+                snapshot = None
+                if stage and stage["kind"] == "feedback" and stage["state"] in {"pending", "waiting_worker"}:
+                    workflow = c.workflow(row[0])
+                    if workflow["lifecycle_state"] != "active" or at < workflow["feedback_due_at"]:
+                        continue
+                    repo, number = workflow["repository"], workflow["number"]
+                    head = workflow["pr"]["head"]["sha"]
+                    try:
+                        if self.github.reviews_pending(repo, number, head):
+                            continue
+                        if not stage["spec"].get("feedback"):
+                            snapshot = self.github.feedback(repo, number)
+                            check_secrets(canonical(snapshot))
+                            live = self.github.get_pr(repo, number)
+                            c.observe(live, self.now())
+                            if live["head"]["sha"] != head or self.github.reviews_pending(repo, number, head):
+                                continue
+                    except GitHubError as error:
+                        self.notice(f"review-wait:{row[0]}:{head}", row[0],
+                                    f"PR maintenance: review deferred · {repo} #{number}\n"
+                                    + github_failure_details(error, at))
+                        continue
                 spec = c.claim(row[0], at)
                 if not spec:
                     continue
@@ -498,8 +523,8 @@ class Service:
                 if attempt["state"] != "waiting_worker" or attempt["last_contact"] is not None:
                     continue
                 if spec["stage"] == "feedback" and spec.get("feedback") is None:
-                    snapshot = self.github.feedback(c.workflow(row[0])["repository"], spec["pr"]["number"])
-                    check_secrets(canonical(snapshot))
+                    if snapshot is None or spec["input_head_sha"] != head:
+                        continue
                     spec = c.attach_feedback(spec["attempt_id"], snapshot)
                 c.mark_submitted(spec["attempt_id"])
                 if spec["stage"] == "feedback":

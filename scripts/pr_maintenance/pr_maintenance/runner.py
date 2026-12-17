@@ -131,7 +131,7 @@ class Runner:
         agent_rows = self.api("get", "/api/agent" + suffix, cwd=cwd).get("data", [])
         available_agents = {row.get("id") for row in agent_rows}
         if not set(models) <= available or not set(agents) <= available_agents:
-            raise Blocked("onboarding: configured model or stage/review agent unavailable; no substitution")
+            raise Blocked("onboarding: configured model or stage agent unavailable; no substitution")
 
     def run(self, cwd: Path, session_id: str, model: str, agent: str, prompt: str,
             events: Path, timeout: float) -> None:
@@ -297,22 +297,3 @@ class Runner:
                     and evidence.get("quiescent") is True and evidence.get("descendants_quiescent") is True)
         except (OSError, ValueError, subprocess.TimeoutExpired):
             return False
-
-    @staticmethod
-    def review_approved(events: Path, candidate: str, manifest_hash: str) -> bool:
-        texts = []
-        try:
-            for line in events.read_text().splitlines():
-                event = json.loads(line)
-                if event.get("type") == "text" and isinstance(event.get("part", {}).get("text"), str):
-                    texts.append(event["part"]["text"])
-            for text in reversed(texts):
-                try:
-                    decision = json.loads(text.strip())
-                except ValueError:
-                    continue
-                return (decision.get("decision") == "approve" and decision.get("candidate_sha") == candidate
-                        and decision.get("manifest_hash") == manifest_hash and decision.get("findings") == [])
-        except (OSError, ValueError, AttributeError):
-            pass
-        return False

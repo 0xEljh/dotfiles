@@ -25,6 +25,8 @@ from .git_ops import current_base_snapshot
 
 API_ORIGIN = "https://api.github.com"
 READ_PERMISSIONS = {"metadata": "read", "contents": "read", "pull_requests": "read"}
+REVIEW_PERMISSIONS = READ_PERMISSIONS | {"issues": "read", "checks": "read"}
+REVIEW_CHECK = re.compile(r"(?<![a-z])(?:reviews?|reviewer|codex|coderabbit|copilot|greptile)(?![a-z])", re.I)
 CONTRIBUTION_EVENTS = frozenset({
     "PushEvent", "IssuesEvent", "IssueCommentEvent", "PullRequestEvent",
     "PullRequestReviewEvent", "PullRequestReviewCommentEvent", "CommitCommentEvent",
@@ -72,6 +74,13 @@ def _headers(value) -> dict[str, str]:
     return {str(key).lower(): str(item) for key, item in value.items()}
 
 
+def _codex(item: dict) -> bool:
+    user = item.get("user")
+    if not isinstance(user, dict) or not isinstance(user.get("login"), str):
+        raise GitHubError("GitHub review activity lacks an author")
+    return user["login"].casefold() in {"chatgpt-codex-connector[bot]", "codex[bot]"}
+
+
 class GitHub:
     """Exhaust an inventory iterator before committing its baseline or scan cursor."""
 
@@ -96,6 +105,7 @@ class GitHub:
         self._opener = opener or build_opener(_NoRedirect())
         self._lock = threading.RLock()
         self._token: str | None = None
+        self._permissions = READ_PERMISSIONS
         self._token_expires_at = 0.0
         self._personal_identity_verified = False
         self._personal_login: str | None = None
@@ -203,7 +213,7 @@ class GitHub:
             expected = f"{API_ORIGIN}/app/installations/{self.installation_id}/access_tokens"
             if url != expected:
                 raise GitHubError("refusing unexpected authentication endpoint")
-            data = canonical({"permissions": READ_PERMISSIONS}).encode()
+            data = canonical({"permissions": self._permissions}).encode()
             headers["Content-Type"] = "application/json"
         request = Request(url, data=data, headers=headers, method="POST" if token_request else "GET")
         try:
@@ -294,7 +304,7 @@ class GitHub:
             if not isinstance(result, dict) or not isinstance(result.get("token"), str) or not result["token"]:
                 raise GitHubError("GitHub returned an invalid installation token")
             permissions = result.get("permissions")
-            if not isinstance(permissions, dict) or any(value != "read" for value in permissions.values()) or any(permissions.get(key) != value for key, value in READ_PERMISSIONS.items()):
+            if not isinstance(permissions, dict) or any(value != "read" for value in permissions.values()) or any(permissions.get(key) != value for key, value in self._permissions.items()):
                 raise GitHubError("GitHub installation token lacks the required read-only permissions")
             expires_at = _timestamp(result.get("expires_at")) - 60
             if expires_at <= self._clock():
@@ -571,6 +581,81 @@ class GitHub:
             if _timestamp(item.get("updated_at")) < since:
                 return
             yield item
+
+    def _codex_eyes(self, path: str, completed: float) -> bool:
+        # Eyes can survive submission. A thumbs-up on this same request is
+        # Codex's no-findings response; it must not clear a different request.
+        eyes = -math.inf
+        for reaction in self.pages(path + "/reactions"):
+            if not isinstance(reaction, dict) or not isinstance(reaction.get("content"), str):
+                raise GitHubError("GitHub reaction is malformed")
+            if reaction["content"] not in ("eyes", "+1") or not _codex(reaction):
+                continue
+            created = _timestamp(reaction.get("created_at"))
+            if reaction["content"] == "eyes":
+                eyes = max(eyes, created)
+            else:
+                completed = max(completed, created)
+        return eyes > -math.inf and eyes >= completed
+
+    def reviews_pending(self, owner_repo: str, number: int, head_sha: str) -> bool:
+        """Return visible pending review activity; raise on incomplete evidence."""
+        root = f"/repos/{self._repo(owner_repo)}"
+        number = _positive_id(number, "PR number")
+        if not isinstance(head_sha, str) or not re.fullmatch("[0-9a-f]{40}", head_sha):
+            raise ValueError("expected a full GitHub commit SHA")
+        # Upgrade a cached inventory token only for clients using this gate.
+        with self._lock:
+            if self.auth == "app" and self._permissions != REVIEW_PERMISSIONS:
+                self._permissions = REVIEW_PERMISSIONS
+                self._token = None
+
+        pull = f"{root}/pulls/{number}"
+        pr = self.get(pull)
+        if (not isinstance(pr, dict) or not isinstance(pr.get("head"), dict)
+                or pr["head"].get("sha") != head_sha):
+            raise GitHubError("GitHub review snapshot does not match the expected PR head")
+        for key in ("requested_reviewers", "requested_teams"):
+            if not isinstance(pr.get(key), list):
+                raise GitHubError("GitHub review requests are incomplete")
+            if pr[key]:
+                return True
+
+        completed = -math.inf
+        for review in self.pages(pull + "/reviews"):
+            if not isinstance(review, dict) or not isinstance(review.get("state"), str):
+                raise GitHubError("GitHub review is malformed")
+            if review["state"].upper() == "PENDING":
+                return True
+            if _codex(review):
+                completed = max(completed, _timestamp(review.get("submitted_at")))
+
+        for run in self.pages(f"{root}/commits/{head_sha}/check-runs", items_key="check_runs"):
+            if (not isinstance(run, dict) or not isinstance(run.get("name"), str)
+                    or not isinstance(run.get("status"), str)):
+                raise GitHubError("GitHub check run is malformed")
+            app = run.get("app") or {}
+            if not isinstance(app, dict):
+                raise GitHubError("GitHub check app is malformed")
+            if run["status"] != "completed" and REVIEW_CHECK.search(f"{run['name']} {app.get('slug', '')}"):
+                return True
+
+        issue = f"{root}/issues/{number}"
+        targets = [issue]
+        for comment in self.pages(issue + "/comments"):
+            if not isinstance(comment, dict) or not isinstance(comment.get("body"), str):
+                raise GitHubError("GitHub issue comment is malformed")
+            if re.search(r"Codex Review:\s+Didn['’]t find", comment["body"], re.I) and _codex(comment):
+                completed = max(completed, _timestamp(comment.get("created_at")))
+                continue
+            if not re.search(r"(?<!\S)@codex\s+review\b", comment["body"], re.I):
+                continue
+            reactions = comment.get("reactions")
+            if isinstance(reactions, dict) and reactions.get("eyes") == 0:
+                continue
+            comment_id = self._identity(comment)["id"]
+            targets.append(f"{root}/issues/comments/{comment_id}")
+        return any(self._codex_eyes(target, completed) for target in targets)
 
     def feedback(self, owner_repo: str, number: int) -> dict:
         repo = self._repo(owner_repo)

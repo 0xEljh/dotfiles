@@ -22,7 +22,6 @@ DEFAULTS = {
     "delay_notice_after": 600,
     "stage_deadline": 2700,
     "verification_deadline": 900,
-    "review_deadline": 900,
     "infrastructure_failures": 3,
     "correction_rounds": 2,
     "publish_ttl": 60,
@@ -96,7 +95,7 @@ def load(path: str | Path) -> dict:
     config = DEFAULTS | supplied
     validate_github(config)
     for field in ("feedback_delay", "delay_notice_after", "stage_deadline", "verification_deadline",
-                  "review_deadline", "publish_ttl", "api_budget", "scan_overlap", "health_stale_after",
+                  "publish_ttl", "api_budget", "scan_overlap", "health_stale_after",
                   "report_stale_after", "cancellation_notice_after"):
         value = config[field]
         if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
@@ -106,9 +105,9 @@ def load(path: str | Path) -> dict:
     if config["execution_enabled"]:
         if not config["rollout_acknowledged"]:
             raise Blocked("shared-instance credential exposure requires rollout acknowledgement")
-        if any(not config["models"].get(stage) for stage in (*STAGES, "review")):
+        if any(not config["models"].get(stage) for stage in STAGES):
             raise Blocked("configure explicit models for every stage and review")
-        if any(not config["agents"].get(stage) for stage in (*STAGES, "review")):
+        if any(not config["agents"].get(stage) for stage in STAGES):
             raise Blocked("configure inspected stage and review agent definitions")
         if not config["organization_wide"] and not config["allow_repositories"]:
             raise Blocked("pilot requires an explicit repository allowlist")

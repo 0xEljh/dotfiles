@@ -46,7 +46,7 @@ def test_baseline_draft_readiness_and_one_workflow(coordinator):
     assert c.workflow(101)["feedback_due_at"] == 3000
     c.observe(pr(101), 2500)
     assert c.workflow(101)["eligible_at"] == 2100
-    assert len(c.stages(101)) == 4
+    assert len(c.stages(101)) == 3
     c.control("enroll", 100, reason="disposable pilot")
     assert c.workflow(100)["eligible_at"] == 2000
 
@@ -59,9 +59,6 @@ def test_feedback_waits_for_initial_terminal_and_due_time(coordinator):
     assert first["stage"] == "deep_modules"
     assert c.claim(100, at=2000)["attempt_id"] == first["attempt_id"]
     c.accept_status(first["attempt_id"], {"state": "failed", "quiescent": True, "publication_state": "not_published"})
-    second = c.claim(100, at=1101)
-    assert second["stage"] == "cleanup"
-    c.accept_status(second["attempt_id"], {"state": "noop", "quiescent": True, "publication_state": "not_published"})
     assert c.claim(100, at=1899) is None
     assert c.claim(100, at=1900)["stage"] == "feedback"
 
@@ -70,7 +67,7 @@ def test_completion_with_blockers_is_not_reported_as_success(coordinator):
     c = coordinator
     c.enable(500)
     c.observe(pr(), 1000)
-    for index, state in enumerate(("blocked", "noop", "failed", "noop")):
+    for index, state in enumerate(("blocked", "failed", "noop")):
         attempt = c.claim(100, at=2000 + index)
         assert attempt is not None
         c.accept_status(attempt["attempt_id"], {
@@ -86,7 +83,7 @@ def test_successful_stage_completion_is_reported_separately(coordinator):
     c = coordinator
     c.enable(500)
     c.observe(pr(), 1000)
-    for index in range(4):
+    for index in range(3):
         attempt = c.claim(100, at=2000 + index)
         c.accept_status(attempt["attempt_id"], {
             "state": "noop", "quiescent": True, "publication_state": "not_published",
@@ -99,7 +96,7 @@ def test_legacy_model_noops_do_not_acquire_a_new_success_claim(coordinator):
     c = coordinator
     c.enable(500)
     c.observe(pr(), 1000)
-    for index in range(4):
+    for index in range(3):
         attempt = c.claim(100, at=2000 + index)
         c.accept_status(attempt["attempt_id"], {
             "state": "noop", "quiescent": True, "publication_state": "not_published",
@@ -151,7 +148,7 @@ def test_draft_resume_and_close_do_not_repeat_stages(coordinator):
     assert c.claim(100) is None
     c.observe(pr(), 2300)
     assert c.workflow(100)["feedback_due_at"] == 1900
-    assert c.claim(100)["stage"] == "cleanup"
+    assert c.claim(100)["stage"] == "feedback"
     closed = pr()
     closed["state"] = "closed"
     c.observe(closed, 2400)
@@ -285,12 +282,12 @@ def test_full_workflow_stops_after_one_feedback_and_conflict_pass(coordinator):
     c.enable(500)
     c.observe(pr(), 1000)
     kinds = []
-    for _ in range(4):
+    for _ in range(3):
         attempt = c.claim(100, at=2000)
         kinds.append(attempt["stage"])
         c.accept_status(attempt["attempt_id"], {"state": "noop", "quiescent": True,
                                                "publication_state": "not_published"})
-    assert kinds == ["deep_modules", "cleanup", "feedback", "conflicts"]
+    assert kinds == ["deep_modules", "feedback", "conflicts"]
     assert c.claim(100, at=2001) is None
     updated = pr()
     updated["head"]["sha"] = "f" * 40
@@ -309,7 +306,7 @@ def test_closed_excluded_pr_remains_excluded_and_cannot_bypass_enrollment(coordi
     c.observe(pr(), 1800)
     assert c.workflow(100)["lifecycle_state"] == "baselined_excluded"
     with pytest.raises(Blocked, match="enroll"):
-        c.control("retry-stage", 100, "cleanup", "not a backfill")
+        c.control("retry-stage", 100, "feedback", "not a backfill")
     c.control("enroll", 100, reason="approved backfill")
     assert c.claim(100)
 
@@ -320,7 +317,7 @@ def test_nondefault_timeouts_are_part_of_immutable_worker_spec(coordinator):
     c.enable(500)
     c.observe(pr(), 1000)
     attempt = c.claim(100)
-    assert attempt["limits"] == {"stage_seconds": 3600, "review_seconds": 300, "verification_seconds": 600}
+    assert attempt["limits"] == {"stage_seconds": 3600, "verification_seconds": 600}
 
 
 @pytest.mark.parametrize("scope", [

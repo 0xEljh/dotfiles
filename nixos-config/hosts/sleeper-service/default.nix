@@ -2,6 +2,7 @@
 
 let
   user = "elijah";
+  maintenanceStages = [ "deep_modules" "feedback" "conflicts" ];
   sshKeys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL+PwhQForZ4G/u3ZP1F71yiviPLPr203qOlnwVxyau5"
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO7vyAECB207cv54kxjZbpAAeKnZSH66CNidIhLrvy1+"
@@ -141,14 +142,8 @@ in
       organization_id = 97932676;
       author_id = 34589654;
       recent_interaction_days = 7;
-      models = lib.genAttrs [ "deep_modules" "cleanup" "feedback" "conflicts" "review" ] (_: "openai/gpt-6.1-sol");
-      agents = {
-        deep_modules = "build";
-        cleanup = "build";
-        feedback = "build";
-        conflicts = "build";
-        review = "plan";
-      };
+      models = lib.genAttrs maintenanceStages (_: "openai/gpt-6.3-astra#medium");
+      agents = lib.genAttrs maintenanceStages (_: "build");
     };
   };
 

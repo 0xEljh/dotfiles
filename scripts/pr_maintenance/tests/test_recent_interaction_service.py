@@ -93,6 +93,8 @@ def test_tracked_inactive_workflow_refreshes_and_advances_on_tick(tmp_path, sour
     live = pr()
     live["head"]["sha"] = "c" * 40
     github = ActivityGitHub(live, pr(101, number=2))
+    github.reviews_pending = lambda *args: False
+    github.feedback = lambda *args: {"started_at": NOW, "finished_at": NOW, "reviews": []}
     if source_fails:
         github.activity_error = GitHubError("GitHub API transport failed")
 
@@ -101,7 +103,7 @@ def test_tracked_inactive_workflow_refreshes_and_advances_on_tick(tmp_path, sour
             super().__init__([finished])
             self.submitted = []
 
-        def submit(self, spec):
+        def submit(self, spec, feedback):
             self.submitted.append(spec)
             return {"state": "running", "quiescent": False, "publication_state": "not_published"}
 
@@ -112,7 +114,7 @@ def test_tracked_inactive_workflow_refreshes_and_advances_on_tick(tmp_path, sour
     assert c.workflow(100)["lifecycle_state"] == "active"
     assert c.workflow(100)["observed_at"] == NOW
     assert [(spec["pr_id"], spec["stage"], spec["input_head_sha"]) for spec in worker.submitted] == [
-        (100, "cleanup", "c" * 40),
+        (100, "feedback", "c" * 40),
     ]
     assert github.listings == []
     assert inventories(c) == before

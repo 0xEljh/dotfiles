@@ -24,9 +24,10 @@ class CancellationTests(Repository):
             "opencode_server": "http://localhost:1234", "min_free_bytes": 0,
             "config_file": "/fixed/config.json", "worker_executable": "/fixed/bin/pr-worker",
         }
-        skill = self.root / "skills" / "cleanup-basic"
-        skill.mkdir(parents=True)
-        (skill / "SKILL.md").write_text("Keep scope narrow.")
+        for name in ("designing-deep-modules", "cleanup-basic"):
+            skill = self.root / "skills" / name
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_text("Keep scope narrow.")
         self.spec = specification()
         self.spec["input_head_sha"] = self.spec["pr"]["head"]["sha"] = self.head
         self.spec["base_sha"] = self.spec["pr"]["base"]["sha"] = self.base
@@ -113,7 +114,7 @@ class CancellationTests(Repository):
             self.worker._verify(self.spec, "c" * 40)
         self.assertEqual(spawn.call_count, 1)
 
-    def test_cancellation_before_review_prevents_review_session(self):
+    def test_cancellation_during_verification_prevents_publication(self):
         self.worker._update(self.attempt, started=True, state="running", session_id="ses_coding",
                             candidate_sha="c" * 40, manifest={"paths": {"topic.txt": "related"}}, manifest_hash="scope")
         ops = Mock()

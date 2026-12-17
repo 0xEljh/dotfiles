@@ -34,9 +34,10 @@ class StartupFixture:
             "min_free_bytes": 0,
         }
         self.config.update(changes)
-        skill = Path(self.config["skills_dir"]) / "cleanup-basic"
-        skill.mkdir(parents=True)
-        (skill / "SKILL.md").write_text("Keep maintenance within the PR's scope.\n")
+        for name in ("designing-deep-modules", "cleanup-basic"):
+            skill = Path(self.config["skills_dir"]) / name
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_text("Keep maintenance within the PR's scope.\n")
         self.worker = Worker(self.config)
         self.addCleanup(self.worker.close)
         self.spec = specification()
@@ -260,7 +261,7 @@ class LocalStartupTests(StartupFixture, unittest.TestCase):
 
     def test_live_head_and_base_changes_are_clean_without_automatic_conflict_retry(self):
         self.configure_worker(self.root)
-        for index, (side, stage) in enumerate((("head", "cleanup"), ("base", "cleanup"), ("base", "conflicts"))):
+        for index, (side, stage) in enumerate((("head", "deep_modules"), ("base", "deep_modules"), ("base", "conflicts"))):
             with self.subTest(side=side, stage=stage):
                 self.spec = specification()
                 self.spec["pr_id"] = self.spec["pr"]["id"] = 100 + index

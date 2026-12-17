@@ -80,7 +80,7 @@ def test_scheduled_health_notices_held_pr_without_paging(ledger, monkeypatch, ca
         status = json.loads(output.out)
         assert status["healthy"] is False and status["paging_issue_codes"] == []
     assert len(sent) == 1
-    assert all(field in sent[0] for field in ("EigenformAI/test #100", "Deep modules", attempt, "status"))
+    assert all(field in sent[0] for field in ("EigenformAI/test #100", "Refinement", attempt, "status"))
     assert "private raw reason" not in sent[0] and "ghp_" not in sent[0]
 
 

@@ -300,8 +300,8 @@ def _items(value: object) -> list:
 
 def stage_title(kind: str) -> str:
     return {
-        "deep_modules": "Deep modules", "cleanup": "Cleanup",
-        "feedback": "Review feedback", "conflicts": "Merge conflicts",
+        "deep_modules": "Refinement", "cleanup": "Cleanup",
+        "feedback": "Review and remediation", "conflicts": "Merge conflicts",
     }.get(kind, kind.replace("_", " ").capitalize())
 
 

@@ -29,14 +29,14 @@ Use the generated `report_command`. Keep credentials out of JSON and Nix setting
   hours; a commit pushed by someone else may be missing. If the feed is
   unavailable, new discovery stops. Tracked workflows continue. Set `null` to
   disable the filter.
-- Set `models` and `agents` for `deep_modules`, `cleanup`, `feedback`, `conflicts`,
-  and `review`. Model names use `provider/model` with an optional `#variant`.
+- Set `models` and `agents` for the three stages below. The example uses
+  `openai/gpt-6.3-astra#medium` and `build` for all three.
   For CLI-managed authentication, set `opencode_connection: "managed"` and pin
   `opencode_server` to the expected loopback URL.
 - To prescribe verification commands for a repository, use argv arrays in
   `verification_profiles`. Otherwise the worker runs the stage's checks from
-  `result.json`. Set `stage_deadline`, `verification_deadline`, and
-  `review_deadline` to bound execution time.
+  `result.json`. Set `stage_deadline` and `verification_deadline` to bound
+  execution time.
 - Set `bun_repositories` on the worker to a list of exact head repository names.
   This replaces `dependency_sources`. Use it for standalone projects with a
   root `package.json`, `bun.lock`, and a Git ignore rule matching the
@@ -47,6 +47,17 @@ Use the generated `report_command`. Keep credentials out of JSON and Nix setting
   Allow space for one tree per concurrent attempt, plus retained failures.
   For a held attempt, inspect `dependencies-*.log` and any `bun-*` directory
   in its private artifacts before recovery.
+
+### Check the stage configuration
+
+1. `deep_modules` refines the PR in one pass. Make both `designing-deep-modules`
+   and `cleanup-basic` available in the worker's `skills_dir`.
+2. `feedback` waits for `feedback_delay` (default 900 seconds from eligibility)
+   and for visible GitHub review requests, Codex `eyes` reactions, and pending
+   review checks to clear. The agent independently reviews the entire PR,
+   evaluates external feedback, and fixes valid issues. It reviews the PR even
+   when nobody comments. Do not configure a separate review agent.
+3. `conflicts` resolves merge conflicts with the base branch.
 
 ### Preview and run worker cleanup
 
@@ -101,7 +112,7 @@ pr-maintenance --config /etc/pr-maintenance/coordinator.json pause 123456 --reas
 pr-maintenance --config /etc/pr-maintenance/coordinator.json resume 123456 --reason 'Evidence accepted'
 pr-maintenance --config /etc/pr-maintenance/coordinator.json cancel 123456 --reason 'Human takes over'
 pr-maintenance --config /etc/pr-maintenance/coordinator.json enroll 123456 --reason 'Approved disposable pilot'
-pr-maintenance --config /etc/pr-maintenance/coordinator.json retry-stage 123456 cleanup --reason 'Dependency is now installed'
+pr-maintenance --config /etc/pr-maintenance/coordinator.json retry-stage 123456 deep_modules --reason 'Dependency is now installed'
 ```
 
 Use `enroll` for a ready PR excluded at startup. Before `retry-stage`, confirm

@@ -281,7 +281,7 @@ def test_summary_uses_real_links_and_keeps_unpublished_work_and_decisions_explic
     text = render_summary(workflow, stages, final=True)
     assert all(expected in text for expected in [
         "(final)", workflow["repository"], workflow["url"], "Cleanup: Pushed", "Pushed",
-        "4 passed", "Review feedback: Blocked", "Local changes retained; not confirmed pushed",
+        "4 passed", "Review and remediation: Blocked", "Local changes retained; not confirmed pushed",
         "Needs an interface decision", "17", "needs decision", "Changes the public contract",
         "https://github.com/EigenformAI/example/pull/42#discussion_r17",
     ])
@@ -292,7 +292,7 @@ def test_summary_uses_real_links_and_keeps_unpublished_work_and_decisions_explic
     ])
     assert "PRIVATE RAW LOG" not in text
     assert "RAW COMMENT" not in text
-    assert "Pushed" not in text.split("Review feedback: Blocked", 1)[1]
+    assert "Pushed" not in text.split("Review and remediation: Blocked", 1)[1]
     with pytest.raises(Blocked):
         Outbox(sqlite3.connect(":memory:")).enqueue("unsafe-summary", 42, render_summary(
             workflow, [{"kind": "cleanup", "result": {"error": "ghp_" + "x" * 30}}], False))
@@ -361,7 +361,7 @@ def test_noop_summary_leads_with_outcome_and_never_infers_verification_or_unpubl
                    "summary": "Dependencies unavailable; application checks could not run."},
     }], False)
     assert text.startswith("PR maintenance: initial stages finished · EigenformAI/example #42\n")
-    assert "Deep modules: No changes" in text
+    assert "Refinement: No changes" in text
     assert "Verification: not recorded" in text
     assert "unpublished" not in text.lower()
     assert "no new check required" not in text
@@ -438,7 +438,7 @@ def test_summary_keeps_stage_results_compact_and_only_surfaces_feedback_needing_
     ], True)
     assert text.startswith("PR maintenance: finished with blockers · EigenformAI/example #42 (final)\n")
     assert "Cleanup: Pushed. Verification: 1 passed." in text
-    assert "Review feedback: Blocked. Verification: not recorded." in text
+    assert "Review and remediation: Blocked. Verification: not recorded." in text
     assert "Feedback 21: needs decision" in text and "Choose the public API" in text
     assert "#discussion_r21" in text
     assert "#discussion_r0\n" not in text and "Feedback 0:" not in text

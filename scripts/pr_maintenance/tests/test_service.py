@@ -468,9 +468,8 @@ def test_feedback_spool_is_hashed_not_copied_into_coordinator_ledger(tmp_path):
     c = coordinator(tmp_path)
     first = c.claim(100)
     c.accept_status(first["attempt_id"], {"state": "noop", "quiescent": True, "publication_state": "not_published"})
-    second = c.claim(100)
-    c.accept_status(second["attempt_id"], {"state": "noop", "quiescent": True, "publication_state": "not_published"})
     attempt = c.claim(100)
+    assert attempt["stage"] == "feedback"
     snapshot = {"conversation": [{"body": "private review content"}], "started_at": 2000, "finished_at": 2001}
     c.attach_feedback(attempt["attempt_id"], snapshot)
     assert "private review content" not in c.db.execute("SELECT spec FROM attempts WHERE id=?", (attempt["attempt_id"],)).fetchone()[0]
@@ -485,6 +484,18 @@ def test_next_stage_refreshes_head_after_previous_push_is_reconciled(tmp_path):
 
     class GitHub:
         head = "a" * 40
+        pending = True
+
+        def updated_prs(self, repo, since):
+            return []
+
+        def reviews_pending(self, repo, number, head):
+            assert head == self.head
+            return self.pending
+
+        def feedback(self, repo, number):
+            assert not self.pending
+            return {"reviews": [{"id": 7}], "started_at": 2000, "finished_at": 2001}
 
         def repositories(self):
             return [pr()["base"]["repo"]]
@@ -507,13 +518,19 @@ def test_next_stage_refreshes_head_after_previous_push_is_reconciled(tmp_path):
             return {"ledger_id": self.ledger_id, "attempts": [{"attempt_id": first["attempt_id"], "spec_hash": digest(first),
                     "state": "pushed", "quiescent": True, "publication_state": "published"}]}
 
-        def submit(self, spec):
+        def submit(self, spec, feedback):
+            assert feedback["reviews"] == [{"id": 7}]
             self.submissions.append(spec)
             return {"state": "running", "quiescent": False, "publication_state": "not_published"}
 
     worker = PublishedWorker()
-    Service(c, github, worker, Outbox(), now=lambda: 2000).tick()
-    assert worker.submissions[0]["stage"] == "cleanup"
+    service = Service(c, github, worker, Outbox(), now=lambda: 2000)
+    service.tick()
+    assert not worker.submissions
+    assert not c.stages(100)[1]["active_attempt_id"]
+    github.pending = False
+    service.tick()
+    assert worker.submissions[0]["stage"] == "feedback"
     assert worker.submissions[0]["input_head_sha"] == "c" * 40
 
 
@@ -521,7 +538,7 @@ def test_final_base_recompute_is_bounded_and_preserves_prior_attempt(tmp_path):
     c = coordinator(tmp_path)
     c.config.update({"execution_enabled": True, "allow_repositories": ["EigenformAI/test"], "correction_rounds": 2})
     prior = []
-    for _ in range(3):
+    for _ in range(2):
         attempt = c.claim(100)
         status = {"attempt_id": attempt["attempt_id"], "spec_hash": digest(attempt), "state": "noop", "quiescent": True, "publication_state": "not_published"}
         c.accept_status(attempt["attempt_id"], status)
@@ -586,10 +603,16 @@ def test_operator_incident_acknowledgement_crosses_both_ledgers(tmp_path):
         def request(self, operation, attempt_id=None, **fields):
             return local.transport({"operation": operation, "attempt_id": attempt_id, **fields})
 
-        def submit(self, spec):
-            return local.submit(spec)
+        def submit(self, spec, feedback):
+            return local.submit(spec, feedback=feedback)
 
     class GitHub:
+        def reviews_pending(self, *args):
+            return False
+
+        def feedback(self, *args):
+            return {"started_at": 2000, "finished_at": 2001, "conversation": [], "reviews": [], "inline": []}
+
         def repositories(self):
             return [pr()["base"]["repo"]]
 
@@ -651,14 +674,14 @@ def test_private_service_scope_requires_exact_visibility_owner_and_optional_name
 
 def test_private_reports_name_best_effort_and_disclaim_descendant_proof(tmp_path):
     c = coordinator(tmp_path)
-    for assurance in ("strict", "best_effort"):
+    for assurance in ("best_effort", "strict"):
         attempt = c.claim(100)
         c.accept_status(attempt["attempt_id"], {"state": "noop", "quiescent": True,
                         "publication_state": "not_published", "execution_assurance": assurance})
     outbox = Outbox()
     Service(c, None, None, outbox).reports()
     summary = next(text for key, text in outbox.messages.items() if key.startswith("initial:"))
-    assert "Background processes may still be running: Cleanup." in summary
+    assert "Background processes may still be running: Refinement." in summary
 
 
 def test_recovered_readiness_notice_uses_explicit_utc_and_preserves_polling_delay_caveat(tmp_path):
@@ -697,7 +720,7 @@ def test_published_with_concern_notice_requires_acknowledgement_without_claiming
     outbox = Outbox()
     Service(c, None, None, outbox).reports()
     message = outbox.messages[f"stage:{attempt['attempt_id']}:published_with_concern"]
-    assert message.startswith("PR maintenance: Deep modules published with concern · EigenformAI/test #1\n")
+    assert message.startswith("PR maintenance: Refinement published with concern · EigenformAI/test #1\n")
     assert "Changes were published; incident requires acknowledgement" in message
     assert "unpublished" not in message.lower()
     assert all(value in message for value in ("Unexpected post-push observation", pr()["html_url"],
@@ -944,7 +967,7 @@ def test_merged_unattempted_workflow_reports_once_with_earlier_queue_blocker(tmp
     assert "Maintenance never started" in text
     assert "PR merged" in text
     assert "Previously waiting" in text and pr()["html_url"] in text
-    assert "Deep modules: Not started" in text
+    assert "Refinement: Not started" in text
     assert "Verification: not recorded" not in text
     assert "Session: not recorded" not in text
 
@@ -959,7 +982,7 @@ def test_cancelled_workflow_with_execution_keeps_initial_summary_and_evidence(tm
     Service(c, None, None, outbox).reports()
     assert len(outbox.messages) == 2
     final = next(text for key, text in outbox.messages.items() if key.startswith("final:"))
-    assert "Deep modules: Cancelled" in final
+    assert "Refinement: Cancelled" in final
     assert "Verification: not recorded" in final
     assert "Maintenance never started" not in final
 

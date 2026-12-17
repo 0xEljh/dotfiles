@@ -28,7 +28,7 @@ from urllib.parse import quote
 
 from .common import Blocked, PreflightRejected, STAGES, TERMINAL, canonical, check_secrets, database, digest, private_write, transaction
 from .git_ops import GitOps, current_base_snapshot, ref, repository_url, sha, validate_live_pr
-from .prompts import coding_prompt, load_skills, review_prompt
+from .prompts import coding_prompt, load_skills
 from . import retention
 from .runner import Runner
 
@@ -218,7 +218,7 @@ class Worker:
     def _validate_spec(self, spec: dict) -> None:
         self.identity(spec["attempt_id"])
         required = ("pr_id", "stage", "ordinal", "pr", "input_head_sha", "base_sha", "config_hash",
-                    "authorization_epoch", "model", "agent", "review_model", "review_agent", "verification_profile", "feedback", "limits")
+                    "authorization_epoch", "model", "agent", "verification_profile", "feedback", "limits")
         if any(key not in spec for key in required) or spec["stage"] not in STAGES:
             raise Blocked("incomplete immutable attempt specification")
         if not isinstance(spec["pr_id"], int) or spec["pr_id"] != spec["pr"]["id"]:
@@ -226,7 +226,7 @@ class Worker:
         if not isinstance(spec["authorization_epoch"], int) or spec["authorization_epoch"] < 0:
             raise Blocked("invalid authorization epoch")
         if (not isinstance(spec["ordinal"], int) or spec["ordinal"] < 0 or not isinstance(spec["limits"], dict)
-                or any(not isinstance(spec[key], str) or not spec[key] for key in ("config_hash", "model", "agent", "review_model", "review_agent"))):
+                or any(not isinstance(spec[key], str) or not spec[key] for key in ("config_hash", "model", "agent"))):
             raise Blocked("invalid immutable model, agent, ordinal or limits")
         sha(spec["input_head_sha"])
         sha(spec["base_sha"])
@@ -330,7 +330,7 @@ class Worker:
 
     def _check_sessionless_recovery(self, attempt: str, data: dict) -> None:
         absent = ("session_id", "review_session_id", "candidate_sha", "prompt_hash", "manifest", "manifest_hash",
-                  "manifest_history", "selected_verification", "verification", "review_sha256")
+                  "manifest_history", "selected_verification", "verification", "verified_manifest_hash")
         if (any(data.get(key) is not None for key in absent)
                 or data.get("execution_phase") not in (None, "preflight")):
             raise Blocked("sessionless recovery requires absent session, prompt, candidate and execution evidence; ownership retained")
@@ -465,7 +465,7 @@ class Worker:
                 observed_keys = ("started", "execution_assurance", "publication_state", "candidate_sha",
                                  "session_id", "review_session_id", "local_pgid", "execution_phase", "execution_interrupted",
                                  "prompt_hash", "manifest", "manifest_hash", "manifest_history", "selected_verification",
-                                 "verification", "review_sha256")
+                                 "verification", "verified_manifest_hash")
                 if any(current.get(key) != data.get(key) for key in observed_keys):
                     raise Blocked("attempt evidence changed during recovery; inspect and retry")
                 if sessionless:
@@ -614,18 +614,18 @@ class Worker:
             raise Blocked("fixed worker_executable must be an absolute trusted path")
         return [executable, "--config", config_file]
 
-    def _create_session(self, spec: dict, key: str, title: str, agent: str, model: str) -> str:
+    def _create_session(self, spec: dict, title: str) -> str:
         # Persist a caller-chosen ID before the API request. A lost create response
         # cannot leave an undiscoverable session or authorize a second session.
         session = "ses_" + str(uuid.uuid4())
-        self._launch(spec, "coding_session" if key == "session_id" else "review_session", **{key: session})
-        return self.runner.create_session(self.checkout(spec), title, agent, model, session,
+        self._launch(spec, "coding_session", session_id=session)
+        return self.runner.create_session(self.checkout(spec), title, spec["agent"], spec["model"], session,
                                           {"attempt_id": spec["attempt_id"], "spec_hash": digest(spec)})
 
-    def _run_session(self, spec: dict, session: str, model: str, agent: str, prompt: str,
-                     events: Path, timeout: float, phase: str) -> None:
-        self._launch(spec, phase)
-        self.runner.run(self.checkout(spec), session, model, agent, prompt, events, timeout)
+    def _run_session(self, spec: dict, session: str, prompt: str) -> None:
+        self._launch(spec, "coding")
+        self.runner.run(self.checkout(spec), session, spec["model"], spec["agent"], prompt,
+                        self.artifacts(spec["attempt_id"]) / "events.jsonl", spec["limits"].get("stage_seconds", 2700))
         _, data = self._row(spec["attempt_id"])
         if (data["state"] == "cancel_requested" or data.get("execution_interrupted")
                 or data["authorization_epoch"] != data.get("execution_epoch", spec["authorization_epoch"])):
@@ -871,25 +871,17 @@ class Worker:
         with self._dependencies(spec, "verification"):
             verification = self._verify(spec, data["candidate_sha"])
         self._check_scope(spec, data, git)
-        prompt = review_prompt(spec, data["candidate_sha"], data["manifest_hash"], data["manifest"],
-                               git.diff(spec["input_head_sha"], data["candidate_sha"]), verification, result)
-        private_write(self.artifacts(attempt) / "review-prompt.txt", prompt)
-        review = self._create_session(spec, "review_session_id", f"PR {spec['pr_id']} · read-only review · {attempt}", spec["review_agent"], spec["review_model"])
-        events = self.artifacts(attempt) / "review-events.jsonl"
-        self._run_session(spec, review, spec["review_model"], spec["review_agent"], prompt, events,
-                          spec.get("limits", {}).get("review_seconds", 900), "review")
-        _, current = self._row(attempt)
-        if not self._sessions_quiet(spec, current):
-            raise Blocked("review or descendants not proved stopped; inspection required")
-        if not Runner.review_approved(events, data["candidate_sha"], data["manifest_hash"]):
-            raise Blocked("read-only implementation review did not approve exact candidate/scope")
-        self._check_scope(spec, data, git)
+        check_secrets(git.diff(spec["input_head_sha"], data["candidate_sha"]))
         with transaction(self.db):
             _, current = self._row(attempt)
-            if current["state"] == "cancel_requested":
+            if (current["state"] != "running" or current.get("execution_interrupted")
+                    or current["authorization_epoch"] != current.get("execution_epoch", spec["authorization_epoch"])):
                 raise Blocked("cancellation requested; candidate retained, not delivered")
+            if any(current.get(key) != data.get(key) for key in ("candidate_sha", "manifest", "manifest_hash", "selected_verification")):
+                raise Blocked("candidate changed during verification; work retained")
+            # _verify persists partial results too. Only mark the manifest after all checks pass.
             current.update(state="ready_to_publish", quiescent=True, publication_state="unpublished", verification=verification,
-                           review_sha256=hashlib.sha256(events.read_bytes()).hexdigest(),
+                           verified_manifest_hash=data["manifest_hash"],
                            summary=dict(summary, changed_paths=paths, deleted_paths=[os.fsdecode(path) for path in git.run(
                                "diff", "--name-only", "--diff-filter=D", "--no-renames", "-z", spec["input_head_sha"], data["candidate_sha"], "--"
                            ).stdout.split(b"\0") if path]))
@@ -913,13 +905,11 @@ class Worker:
                     raise Blocked("stored verification log changed")
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise Blocked("stored verification artifacts missing or changed") from error
-        evidence_path = self.artifacts(attempt) / "review-events.jsonl"
-        if (data.get("verification", {}).get("candidate_sha") != data["candidate_sha"]
-                or not data["verification"].get("commands")
-                or any(item["returncode"] for item in data["verification"]["commands"])
-                or not Runner.review_approved(evidence_path, data["candidate_sha"], data["manifest_hash"])
-                or hashlib.sha256(evidence_path.read_bytes()).hexdigest() != data.get("review_sha256")):
-            raise Blocked("stored trusted verification/review evidence is missing or changed")
+        if (verification.get("candidate_sha") != data["candidate_sha"]
+                or not verification.get("commands")
+                or any(item["returncode"] for item in verification["commands"])
+                or data.get("verified_manifest_hash") != digest(data["manifest"])):
+            raise Blocked("stored trusted verification evidence is missing or changed")
         # Reconcile a durable remote update before deciding an advanced head is
         # somebody else's work (e.g. a restored pre-push ledger snapshot).
         if git.publication(spec["pr"]["head"]["ref"], spec["input_head_sha"], data["candidate_sha"]) == "already_published":
@@ -1007,14 +997,14 @@ class Worker:
                     if publication == "already_published":
                         return self._published(spec)
                     if data["state"] == "cancel_requested":
-                        if data.get("pause_requested") and data.get("review_sha256"):
+                        if data.get("pause_requested") and data.get("verified_manifest_hash"):
                             return self._update(attempt, state="ready_to_publish", publication_state="unpublished", quiescent=True, authorization=None,
                                                 error="paused candidate retained; fresh epoch authorization required on resume")
                         if data.get("pause_requested"):
                             return self._update(attempt, state="inspection_required", publication_state="unpublished", quiescent=True,
                                                 error="paused incomplete evidence; retained candidate requires inspection")
                         return self._update(attempt, state="cancelled", publication_state="unpublished", quiescent=True)
-                    if data.get("review_sha256"):
+                    if data.get("verified_manifest_hash"):
                         try:
                             live = self.live(spec)
                             if live["head"]["sha"] != spec["input_head_sha"]:
@@ -1149,7 +1139,7 @@ class Worker:
                         current.update(state="noop", quiescent=True, publication_state="unpublished")
                         self._store(attempt, current)
                     return self.status(attempt)
-            self.runner.check_available(git.path, [spec["model"], spec["review_model"]], [spec["agent"], spec["review_agent"]])
+            self.runner.check_available(git.path, [spec["model"]], [spec["agent"]])
             # Triple-dot captures the full PR contribution, not base-only changes.
             merge_base = git.run("merge-base", spec["base_sha"], spec["input_head_sha"]).stdout.decode().strip()
             self.scratch(attempt)
@@ -1158,10 +1148,9 @@ class Worker:
             self._update(attempt, prompt_hash=digest(prompt))
             # Register ownership before installation so an interrupted install
             # can use normal inspected recovery without a sessionless exception.
-            session = self._create_session(spec, "session_id", f"{spec['pr']['base']['repo']['full_name']} #{spec['pr']['number']} · {spec['stage']} · {attempt}", spec["agent"], spec["model"])
+            session = self._create_session(spec, f"{spec['pr']['base']['repo']['full_name']} #{spec['pr']['number']} · {spec['stage']} · {attempt}")
             with self._dependencies(spec, "coding"):
-                self._run_session(spec, session, spec["model"], spec["agent"], prompt, self.artifacts(attempt) / "events.jsonl",
-                                  spec.get("limits", {}).get("stage_seconds", 2700), "coding")
+                self._run_session(spec, session, prompt)
                 _, current = self._row(attempt)
                 if not self._sessions_quiet(spec, current):
                     raise Blocked("session or descendants not proved stopped; inspection required")

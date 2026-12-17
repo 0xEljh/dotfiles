@@ -23,8 +23,16 @@
   "delay_notice_after": 600,
   "api_budget": 300,
   "stale_after": null,
-  "models": {},
-  "agents": {},
+  "models": {
+    "deep_modules": "openai/gpt-6.3-astra#medium",
+    "feedback": "openai/gpt-6.3-astra#medium",
+    "conflicts": "openai/gpt-6.3-astra#medium"
+  },
+  "agents": {
+    "deep_modules": "build",
+    "feedback": "build",
+    "conflicts": "build"
+  },
   "verification_profiles": {},
   "report_command": ["/run/current-system/sw/bin/pr-maintenance-report"]
 }

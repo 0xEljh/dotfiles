@@ -9,7 +9,7 @@ from test_worker import specification
 
 
 class CodingResultFixture(Repository):
-    stage = "cleanup"
+    stage = "deep_modules"
     feedback = None
 
     def setUp(self):
@@ -22,9 +22,10 @@ class CodingResultFixture(Repository):
             "opencode_server": "http://localhost:1234", "min_free_bytes": 0,
             "config_file": "/fixed/config.json", "worker_executable": "/fixed/bin/pr-worker",
         }
-        skill = self.root / "skills" / "cleanup-basic"
-        skill.mkdir(parents=True)
-        (skill / "SKILL.md").write_text("Keep scope narrow.")
+        for name in ("designing-deep-modules", "cleanup-basic"):
+            skill = self.root / "skills" / name
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_text(f"Instructions for {name}")
         self.spec = specification()
         self.spec["stage"] = self.stage
         if self.feedback is not None:
@@ -67,6 +68,12 @@ class CodingResultFixture(Repository):
 
 
 class CodingResultTests(CodingResultFixture):
+    def test_refinement_supplies_both_skills_in_order_in_one_session(self):
+        self.assertEqual(self.execute_result({"outcome": "no_change"})["state"], "noop")
+        self.run.assert_called_once()
+        prompt = self.run.call_args.args[4]
+        self.assertLess(prompt.index("Instructions for designing-deep-modules"), prompt.index("Instructions for cleanup-basic"))
+
     def test_missing_result_is_completed_blocker_not_noop(self):
         status = self.worker.execute(self.attempt)
         self.assert_completed_blocker(status, "missing private result")
@@ -209,6 +216,21 @@ class CodingResultTests(CodingResultFixture):
 
     def test_interrupted_execution_during_result_read_cannot_be_overwritten_by_blocked(self):
         self.assert_result_evidence_change_holds_ownership("blocked", execution_interrupted=True)
+
+
+class EmptyFeedbackTests(CodingResultFixture):
+    stage = "feedback"
+    feedback = {"conversation": [], "reviews": [], "inline": []}
+
+    def test_empty_feedback_still_requests_full_review_and_repairs(self):
+        self.assertEqual(self.execute_result({"outcome": "no_change", "feedback_dispositions": []})["state"], "noop")
+        self.run.assert_called_once()
+        prompt = self.run.call_args.args[4]
+        self.assertIn(f"git diff {self.base}...{self.head}", prompt)
+        self.assertIn("topic.txt", prompt)
+        self.assertIn("independent review", prompt)
+        self.assertIn("refinement", prompt)
+        self.assertIn("Fix actionable findings", prompt)
 
 
 class FeedbackResultTests(CodingResultFixture):

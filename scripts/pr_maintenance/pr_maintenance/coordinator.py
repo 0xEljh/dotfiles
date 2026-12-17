@@ -127,7 +127,8 @@ class Coordinator:
             return None
         stages = self.db.execute("""SELECT s.kind,s.state,a.result FROM stages s
             LEFT JOIN attempts a ON a.id=s.active_attempt_id WHERE s.pr_id=?""", (pr_id,)).fetchall()
-        if len(stages) != len(STAGES) or any(stage["state"] not in {"noop", "pushed"} for stage in stages):
+        if not set(STAGES).issubset(stage["kind"] for stage in stages) or any(
+                stage["state"] not in {"noop", "pushed"} for stage in stages):
             return "with_blockers"
         for stage in stages:
             result = json.loads(stage["result"] or "{}")
@@ -264,6 +265,10 @@ class Coordinator:
             self.db.execute("UPDATE stages SET state='cancelled' WHERE pr_id=? AND state='pending'", (pr_id,))
             self.db.execute("UPDATE workflows SET lifecycle_state='cancelled' WHERE pr_id=?", (pr_id,))
 
+    def next_stage(self, pr_id: int):
+        return next((s for s in self.stages(pr_id)
+                     if s["kind"] in STAGES and s["state"] not in TERMINAL), None)
+
     def claim(self, pr_id: int, at: float | None = None):
         at = self.now() if at is None else at
         with transaction(self.db):
@@ -284,11 +289,12 @@ class Coordinator:
                         self._pause_scope(pr_id)
                         return None
                     return stage["spec"]
-            next_stage = next((s for s in stages if s["state"] not in TERMINAL), None)
+            # Retain historical cleanup attempts but never schedule a separate cleanup.
+            next_stage = self.next_stage(pr_id)
             if next_stage is None:
                 self.db.execute("UPDATE workflows SET lifecycle_state='completed' WHERE pr_id=?", (pr_id,))
                 return None
-            if next_stage["ordinal"] >= 2 and at < workflow["feedback_due_at"]:
+            if next_stage["kind"] != "deep_modules" and at < workflow["feedback_due_at"]:
                 return None
             if self.config.get("stale_after") and at - workflow["eligible_at"] > self.config["stale_after"]:
                 self.db.execute("UPDATE workflows SET lifecycle_state='paused',paused_reason='stale work hold' WHERE pr_id=?", (pr_id,))
@@ -303,20 +309,17 @@ class Coordinator:
                 return None
             pr = workflow["pr"]
             attempt_id = str(uuid.uuid4())
-            ordinal = next_stage["ordinal"]
+            ordinal = STAGES.index(next_stage["kind"])
             spec = {
                 "attempt_id": attempt_id, "pr_id": pr_id, "stage": next_stage["kind"],
                 "ordinal": ordinal, "pr": pr, "input_head_sha": pr["head"]["sha"],
                 "base_sha": pr["base"]["sha"], "authorization_epoch": next_stage["authorization_epoch"],
                 "config_hash": digest(self.config), "model": self.config.get("models", {}).get(next_stage["kind"]),
                 "agent": self.config.get("agents", {}).get(next_stage["kind"]),
-                "review_model": self.config.get("models", {}).get("review"),
-                "review_agent": self.config.get("agents", {}).get("review"),
                 "verification_profile": self.config.get("verification_profiles", {}).get(workflow["repository"]),
                 "feedback": None, "limits": {
                     "stage_seconds": self.config.get("stage_deadline", 2700),
                     "verification_seconds": self.config.get("verification_deadline", 900),
-                    "review_seconds": self.config.get("review_deadline", 900),
                 },
                 "worker_host": self.config.get("worker_host", "contents-may-differ"),
             }

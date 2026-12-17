@@ -13,7 +13,7 @@ import time
 import traceback
 from pathlib import Path
 
-from .common import Blocked, canonical, check_secrets, first_secret, sqlite_busy, transaction
+from .common import Blocked, STAGES, canonical, check_secrets, first_secret, sqlite_busy, transaction
 from .config import load
 from .coordinator import Coordinator
 from .diagnostics import retain_diagnostic
@@ -35,7 +35,7 @@ def parser():
         child = sub.add_parser(command)
         child.add_argument("pr_id", type=int, help="immutable numeric GitHub pull request ID, not PR number")
         if command == "retry-stage":
-            child.add_argument("stage", choices=("deep_modules", "cleanup", "feedback", "conflicts"))
+            child.add_argument("stage", choices=STAGES)
         child.add_argument("--reason", required=True)
     return result
 

@@ -19,10 +19,10 @@ from test_git_ops import GitOps, Repository, git, pr_payload
 
 
 def specification():
-    return {"attempt_id": str(uuid.uuid4()), "pr_id": 77, "stage": "cleanup", "ordinal": 1,
+    return {"attempt_id": str(uuid.uuid4()), "pr_id": 77, "stage": "deep_modules", "ordinal": 1,
             "pr": pr_payload(), "input_head_sha": "b" * 40, "base_sha": "a" * 40,
             "config_hash": "config", "authorization_epoch": 1, "model": "provider/model", "agent": "worker",
-            "review_model": "provider/review", "review_agent": "reviewer", "verification_profile": [["true"]],
+            "verification_profile": [["true"]],
             "feedback": None, "limits": {}}
 
 
@@ -190,7 +190,7 @@ class WorkerTests(unittest.TestCase):
         self.addCleanup(worker.close)
         worker.submit(self.spec)
         worker._update(self.spec["attempt_id"], started=True, quiescent=True, state="ready_to_publish",
-                       candidate_sha="c" * 40, publication_state="unpublished", review_sha256="evidence")
+                       candidate_sha="c" * 40, publication_state="unpublished", verified_manifest_hash="evidence")
         with patch.object(worker, "reconcile_attempt", side_effect=lambda attempt: worker.status(attempt)):
             result = worker.transport({"operation": "cancel", "attempt_id": self.spec["attempt_id"], "epoch": 2, "pause": True})
         self.assertNotIn(result["state"], {"cancelled", "blocked"})
@@ -317,19 +317,17 @@ class WorkerPublicationTests(Repository):
         self.worker.record_candidate(self.spec["attempt_id"])
 
     def approve(self):
-        def review_run(cwd, session, model, agent, prompt, events, timeout):
-            _, data = self.worker._row(self.spec["attempt_id"])
-            events.write_text(json.dumps({"type": "text", "part": {"text": json.dumps({"decision": "approve", "candidate_sha": self.commit,
-                                                                                      "manifest_hash": data["manifest_hash"], "findings": []})}}) + "\n")
-        with patch.object(self.worker.runner, "create_session", side_effect=lambda cwd, title, agent, model, session, metadata: session), \
-             patch.object(self.worker.runner, "run", side_effect=review_run), patch.object(self.worker.runner, "quiescent", return_value=True):
-            return self.worker._finish_coding(self.spec)
+        with patch.object(self.worker.runner, "create_session") as create, patch.object(self.worker.runner, "run") as run:
+            status = self.worker._finish_coding(self.spec)
+        create.assert_not_called()
+        run.assert_not_called()
+        return status
 
     def grant(self):
         return {"attempt_id": self.spec["attempt_id"], "candidate_sha": self.commit, "input_head_sha": self.head,
                 "head_repository_id": 10, "head_ref": "topic", "authorization_epoch": 1, "expires_at": time.time() + 30}
 
-    def test_trusted_verification_review_and_fresh_grant_publish_real_git(self):
+    def test_trusted_verification_and_fresh_grant_publish_real_git(self):
         self.assertEqual(self.approve()["state"], "ready_to_publish")
         self.worker.authorize(self.spec["attempt_id"], self.grant())
         live = copy.deepcopy(self.spec["pr"])
@@ -479,9 +477,10 @@ class ExecutionStressTests(Repository):
                   "runner_version": "test", "opencode_server": "http://localhost:1234", "runner_contract_verified": True,
                   "runner_quiescence_argv": ["/trusted/probe"], "config_file": "/fixed/config.json",
                   "worker_executable": "/fixed/bin/pr-worker", "min_free_bytes": 0}
-        skill = self.root / "skills" / "cleanup-basic"
-        skill.mkdir(parents=True)
-        (skill / "SKILL.md").write_text("Keep scope narrow.")
+        for name in ("designing-deep-modules", "cleanup-basic"):
+            skill = self.root / "skills" / name
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_text("Keep scope narrow.")
         specs = []
         worker = Worker(config)
         held_attempts = []

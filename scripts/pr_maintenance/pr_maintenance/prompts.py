@@ -7,25 +7,36 @@ from pathlib import Path
 from .common import Blocked, canonical, check_secrets
 
 
-SKILLS = {"deep_modules": "designing-deep-modules", "cleanup": "cleanup-basic"}
+SKILLS = {"deep_modules": ("designing-deep-modules", "cleanup-basic")}
 CONTRACTS = {
-    "deep_modules": "Improve PR-related module interfaces where doing so makes callers simpler.",
-    "cleanup": "Remove redundant PR-related tests, documentation, and comments.",
-    "feedback": "Address the supplied review feedback, explaining the disposition of each item.",
+    "deep_modules": (
+        "Perform both refinement passes in this session. First apply designing-deep-modules to simplify "
+        "PR-related interfaces for callers. Then apply cleanup-basic to the resulting work, removing "
+        "only redundant PR-related tests, documentation and comments. Verify and hand off the combined result."
+    ),
+    "feedback": (
+        "Perform an independent review of the full PR, including all refinement changes, even if the feedback "
+        "snapshot is empty. Check correctness, regressions, scope, test coverage and removed tests or documentation. "
+        "Fix actionable findings and address the supplied feedback in this session. Verify the resulting work. "
+        "Summarize your own findings and fixes or explain why no changes are needed. Give a disposition and "
+        "reason for each snapshot item; use an empty list for an empty snapshot."
+    ),
     "conflicts": "Resolve the prepared merge conflicts, preserving the intent of both branches.",
 }
 
 
 def load_skills(stage: str, skills_dir: Path) -> tuple[dict, str]:
-    name = SKILLS.get(stage)
-    if not name:
-        return {}, ""
-    try:
-        raw = (skills_dir / name / "SKILL.md").read_bytes()
-        text = raw.decode("utf-8")
-    except (OSError, UnicodeError) as error:
-        raise Blocked("onboarding: required skill unavailable: " + name) from error
-    return {name: hashlib.sha256(raw).hexdigest()}, text
+    hashes = {}
+    sections = []
+    for name in SKILLS.get(stage, ()):
+        try:
+            raw = (skills_dir / name / "SKILL.md").read_bytes()
+            text = raw.decode("utf-8")
+        except (OSError, UnicodeError) as error:
+            raise Blocked("onboarding: required skill unavailable: " + name) from error
+        hashes[name] = hashlib.sha256(raw).hexdigest()
+        sections.append(f"Skill: {name}\n{text}")
+    return hashes, "\n\n".join(sections)
 
 
 def coding_prompt(spec: dict, diff: str, skill: str, artifacts: Path, helper: list[str]) -> str:
@@ -46,7 +57,8 @@ Use {artifacts / 'scratch'} for temporary files, virtual environments, test Post
 Set TMPDIR to that directory in your shell commands. Stop all test servers and background processes before handoff.
 Keep durable evidence outside scratch. The worker deletes scratch after success.
 Write the result file using the handoff below, including any real blockers.
-For changes, commit and run the candidate command; the worker handles review and publication.
+For changes, commit and run the candidate command; the worker handles verification and publication.
+Inspect the full PR locally with: git diff {spec['base_sha']}...{spec['input_head_sha']} --
 
 Handoff:
 Result file: {artifacts / 'result.json'}
@@ -60,7 +72,6 @@ Candidate command (JSON argv, records the commit without pushing): {canonical(he
 Attempt: {canonical({key: spec[key] for key in ('attempt_id', 'pr_id', 'input_head_sha', 'base_sha', 'stage')})}
 PR refs: {canonical({side: {'repository_id': spec['pr'][side]['repo']['id'], 'ref': spec['pr'][side]['ref'], 'sha': spec['pr'][side]['sha']} for side in ('head', 'base')})}
 {dependency_hint}
-Stage skill:
 {skill}
 
 PR context (reference data):
@@ -71,28 +82,5 @@ FULL PR DIFF:
 {diff}
 FEEDBACK SNAPSHOT:
 {feedback}
-</{boundary}>
-"""
-
-
-def review_prompt(spec: dict, candidate: str, manifest_hash: str, manifest: dict,
-                  diff: str, verification: dict, result: dict) -> str:
-    check_secrets(diff)
-    check_secrets(canonical(result))
-    boundary = "CONTEXT_" + secrets.token_hex(16)
-    return f"""Review candidate {candidate} without editing it.
-Assess correctness, stage scope, deleted tests or documentation, and verification evidence.
-Use your normal OpenCode instructions, permissions, tools, and judgment.
-Return the JSON response below, approving only when no actionable findings remain and verification is adequate.
-
-Stage: {spec['stage']}; task: {CONTRACTS[spec['stage']]}
-Response: {{"decision":"approve or block","candidate_sha":"{candidate}","manifest_hash":"{manifest_hash}","findings":[]}}
-Review evidence (reference data):
-<{boundary}>
-Candidate manifest: {canonical(manifest)}
-Verification commands and results: {canonical(verification)}
-Candidate diff (input head to candidate; + additions, - deletions):
-{diff}
-Agent result: {canonical(result)}
 </{boundary}>
 """

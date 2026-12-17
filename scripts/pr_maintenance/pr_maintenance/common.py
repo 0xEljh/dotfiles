@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 
-STAGES = ("deep_modules", "cleanup", "feedback", "conflicts")
+STAGES = ("deep_modules", "feedback", "conflicts")
 TERMINAL = frozenset({"pushed", "published_with_concern", "noop", "blocked", "failed", "cancelled"})
 
 
