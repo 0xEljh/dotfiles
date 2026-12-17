@@ -17,6 +17,8 @@ let
   settings = {
     state_dir = stateDir;
     checkout_root = "${stateDir}/checkouts";
+    successful_checkout_retention_days = 5;
+    min_free_bytes = 20 * 1024 * 1024 * 1024;
     opencode_server = "http://127.0.0.1:8779";
     opencode_binary = "${cfg.opencodePackage}/bin/opencode";
     worker_executable = "${worker}/bin/pr-worker";
@@ -167,6 +169,26 @@ in
               ExecStart = "${worker}/bin/pr-worker --config ${configFile} reconcile";
               TimeoutStartSec = "2min";
             };
+          };
+
+          pr-maintenance-cleanup = lib.recursiveUpdate userService {
+            description = "Expire successful PR maintenance scratch and checkouts";
+            serviceConfig = {
+              Type = "oneshot";
+              ExecStart = "${worker}/bin/pr-worker --config ${configFile} cleanup --apply";
+              TimeoutStartSec = "30min";
+              Nice = 10;
+            };
+          };
+        };
+
+        timers.pr-maintenance-cleanup = {
+          description = "Clean up successful PR maintenance attempts daily";
+          unitConfig.ConditionUser = user;
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnCalendar = "daily";
+            Persistent = true;
           };
         };
 

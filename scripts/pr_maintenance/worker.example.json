@@ -9,8 +9,10 @@
   "runner_contract_verified": false,
   "runner_quiescence_argv": [],
   "worker_quiescence_argv": [],
+  "bun_repositories": [],
   "execution_enabled": false,
   "rollout_acknowledged": false,
-  "min_free_bytes": 1073741824,
+  "min_free_bytes": 21474836480,
+  "successful_checkout_retention_days": 5,
   "authorization_max_seconds": 60
 }

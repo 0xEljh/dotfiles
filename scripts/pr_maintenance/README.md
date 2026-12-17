@@ -37,6 +37,41 @@ Use the generated `report_command`. Keep credentials out of JSON and Nix setting
   `verification_profiles`. Otherwise the worker runs the stage's checks from
   `result.json`. Set `stage_deadline`, `verification_deadline`, and
   `review_deadline` to bound execution time.
+- Set `bun_repositories` on the worker to a list of exact head repository names.
+  This replaces `dependency_sources`. Use it for standalone projects with a
+  root `package.json`, `bun.lock`, and a Git ignore rule matching the
+  `/node_modules` symlink. The worker stages only those two files and runs
+  `bun install --frozen-lockfile --ignore-scripts --backend=copyfile`.
+  Attempts share Bun's package cache. Coding and verification each get a
+  private copy. Conflict resolution defers installation until verification.
+  Allow space for one tree per concurrent attempt, plus retained failures.
+  For a held attempt, inspect `dependencies-*.log` and any `bun-*` directory
+  in its private artifacts before recovery.
+
+### Preview and run worker cleanup
+
+On the worker host, preview the counts before enabling the daily timer:
+
+```sh
+pr-worker --config /etc/pr-maintenance/worker.json cleanup
+pr-worker --config /etc/pr-maintenance/worker.json cleanup --apply
+```
+
+`pr-maintenance-cleanup.timer` runs the second command daily. The WSL
+configuration sets `successful_checkout_retention_days` to 5. Other
+installations must set a positive number of days to enable cleanup.
+The WSL worker blocks new work below `min_free_bytes` (20 GiB).
+
+The next sweep removes `attempts/<id>/scratch` after a confirmed push or
+no-change result. Local commands receive that path in `PR_MAINTENANCE_SCRATCH`
+and `TMPDIR`. The shared coding service receives the path in its prompt.
+Keep verification evidence in the attempt directory outside scratch.
+
+The worker measures checkout age from completion. It skips claimed, interrupted,
+busy, or modified work. Unexpected files and extra local Git history also
+prevent removal. Inspect the counts with
+`journalctl --user -u pr-maintenance-cleanup.service`. The minute timer logs
+only unfinished attempt counts. Use coordinator status for individual results.
 
 ### Verify that interrupted work has stopped
 

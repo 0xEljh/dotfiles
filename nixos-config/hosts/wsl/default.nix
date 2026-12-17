@@ -78,9 +78,7 @@ in
         opencode_connection = "managed";
         opencode_server = "http://127.0.0.1:49374";
         private_repositories_only = true;
-        dependency_sources = {
-          "EigenformAI/geocluster-native-ui" = "/home/${user}/geocluster-fe-restructure";
-        };
+        bun_repositories = [ "EigenformAI/geocluster-native-ui" ];
       };
     };
 

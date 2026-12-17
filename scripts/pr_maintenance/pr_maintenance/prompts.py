@@ -34,13 +34,17 @@ def coding_prompt(spec: dict, diff: str, skill: str, artifacts: Path, helper: li
     check_secrets(diff)
     check_secrets(feedback)
     check_secrets(context)
-    source = spec.get("dependency_source")
-    dependency_hint = "Optional existing dependencies: " + canonical(source) + "\n" if source else ""
-    check_secrets(dependency_hint)
+    dependency_hint = ""
+    if spec.get("managed_bun"):
+        dependency_hint = ("The worker provides temporary node_modules from bun.lock. Do not reinstall, "
+                           "remove or commit it. Verification gets a fresh install from the candidate.\n")
     boundary = "CONTEXT_" + secrets.token_hex(16)
     return f"""Complete the {spec['stage']} stage for this PR: {CONTRACTS[spec['stage']]}
 Use your normal OpenCode instructions, permissions, tools, and judgment.
 Verify the work with appropriate checks.
+Use {artifacts / 'scratch'} for temporary files, virtual environments, test PostgreSQL data, and builds.
+Set TMPDIR to that directory in your shell commands. Stop all test servers and background processes before handoff.
+Keep durable evidence outside scratch. The worker deletes scratch after success.
 Write the result file using the handoff below, including any real blockers.
 For changes, commit and run the candidate command; the worker handles review and publication.
 

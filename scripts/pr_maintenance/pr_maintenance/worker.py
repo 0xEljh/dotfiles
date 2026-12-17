@@ -19,14 +19,17 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
+from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 
 from .common import Blocked, PreflightRejected, STAGES, TERMINAL, canonical, check_secrets, database, digest, private_write, transaction
 from .git_ops import GitOps, current_base_snapshot, ref, repository_url, sha, validate_live_pr
 from .prompts import coding_prompt, load_skills, review_prompt
+from . import retention
 from .runner import Runner
 
 
@@ -93,6 +96,18 @@ class Worker:
         return (Path(self.config["checkout_root"]).resolve() / str(int(spec["pr"]["base"]["repo"]["id"]))
                 / str(int(spec["pr"]["head"]["repo"]["id"])) / self.identity(spec["attempt_id"]))
 
+    def scratch(self, attempt: str) -> Path:
+        path = self.artifacts(attempt) / "scratch"
+        _, data = self._row(attempt)
+        if "scratch_identity" not in data:
+            if path.parent.resolve() != path.parent:
+                raise Blocked("unexpected scratch parent")
+            path.mkdir(mode=0o700)
+            self._update(attempt, scratch_identity=retention.identity(path))
+        elif retention.identity(path) != data["scratch_identity"]:
+            raise Blocked("attempt scratch directory changed")
+        return path
+
     @staticmethod
     def branch(spec: dict) -> str:
         return canonical([spec["pr"]["head"]["repo"]["id"], spec["pr"]["head"]["ref"]])
@@ -138,9 +153,11 @@ class Worker:
                 "skill_hashes", "verification", "error", "quiescent", "authorization_epoch", "summary", "started_at", "updated_at",
                 "incident_acknowledged", "retryable_reason", "execution_assurance", "execution_phase", "operator_recovery")
         result = {key: data[key] for key in keys if key in data}
+        if data.get("primary_error") and data.get("error") and data["error"] != data["primary_error"]:
+            result["error"] = f"{data['primary_error']}; recovery: {data['error']}"
         result["spec_hash"] = digest(spec)
         result["worker_host"] = socket.gethostname()
-        if data.get("started"):
+        if data.get("started") and (data["state"] not in ("noop", "pushed") or self.checkout(spec).is_dir()):
             result["checkout"] = str(self.checkout(spec))
         if data["state"] == "ready_to_publish" and data["publication_state"] not in ("unknown", "push_in_flight"):
             result["publication_state"] = "ready_to_publish"
@@ -615,17 +632,15 @@ class Worker:
             self.runner.interrupt(session, self.checkout(spec))
             raise Blocked("cancellation requested during invocation; inspect retained session")
 
+    def _managed_bun(self, spec: dict) -> bool:
+        repositories = self.config.get("bun_repositories", [])
+        if not isinstance(repositories, list) or not all(isinstance(name, str) for name in repositories):
+            raise Blocked("onboarding: bun_repositories must list exact head repository names")
+        return spec["pr"]["head"]["repo"]["full_name"] in repositories
+
     def _prompt_spec(self, spec: dict) -> dict:
         prepared = dict(spec)
-        sources = self.config.get("dependency_sources", {})
-        if not isinstance(sources, dict):
-            raise Blocked("onboarding: dependency_sources must map repository names to absolute paths")
-        repository = spec["pr"]["head"]["repo"]["full_name"]
-        if repository in sources:
-            source = sources[repository]
-            if not isinstance(source, str) or "\0" in source or not Path(source).is_absolute():
-                raise Blocked("onboarding: dependency source must be an absolute path")
-            prepared["dependency_source"] = source
+        prepared["managed_bun"] = self._managed_bun(spec) and spec["stage"] != "conflicts"
         if spec.get("feedback") is None:
             return prepared
         path = self.artifacts(spec["attempt_id"]) / "feedback.json"
@@ -688,41 +703,85 @@ class Worker:
             raise Blocked("candidate paths do not match the recorded manifest")
         return paths
 
+    def _local_command(self, spec: dict, phase: str, command: list[str], cwd: Path, log: Path) -> int:
+        # Persist launch intent before Popen, including for dependency installation.
+        attempt = spec["attempt_id"]
+        scratch = str(self.scratch(attempt))
+        env = dict(os.environ, PR_MAINTENANCE_SCRATCH=scratch, TMPDIR=scratch, TMP=scratch, TEMP=scratch)
+        self._launch(spec, phase)
+        with log.open("wb") as output:
+            os.chmod(log, 0o600)
+            process = subprocess.Popen(command, cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+            self._update(attempt, local_pgid=process.pid)
+            try:
+                return process.wait(timeout=spec.get("limits", {}).get("verification_seconds", 900))
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+                raise Blocked(f"{phase} deadline exceeded; inspect private log")
+            finally:
+                try:
+                    os.killpg(process.pid, 0)
+                except ProcessLookupError:
+                    self._update(attempt, local_pgid=None)
+                else:
+                    # Only signal the group we just launched. Never signal a
+                    # saved PID during recovery or daily cleanup.
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
+                    raise Blocked(f"{phase} left active descendants; inspection required")
+
+    @contextlib.contextmanager
+    def _dependencies(self, spec: dict, phase: str):
+        # Conflict markers can make either manifest unreadable until coding finishes.
+        if not self._managed_bun(spec) or (phase == "coding" and spec["stage"] == "conflicts"):
+            yield
+            return
+        checkout = self.checkout(spec)
+        link = checkout / "node_modules"
+        if os.path.lexists(link):
+            raise Blocked("dependency setup: existing node_modules must be inspected")
+        self.free_space()
+        artifacts = self.artifacts(spec["attempt_id"])
+        stage = Path(tempfile.mkdtemp(prefix=f"bun-{phase}-", dir=artifacts))
+        for name in ("package.json", "bun.lock"):
+            source = checkout / name
+            if source.is_symlink() or not source.is_file():
+                raise Blocked(f"dependency setup: expected regular root {name}")
+            shutil.copyfile(source, stage / name)
+        # Bun's package cache is shared across attempts. Never hardlink writable
+        # modules to that cache, or trust the agent's tree for independent checks.
+        log = artifacts / f"dependencies-{phase}.log"
+        command = ["bun", "install", "--frozen-lockfile", "--ignore-scripts", "--backend=copyfile"]
+        modules = stage / "node_modules"
+        if self._local_command(spec, "dependencies", command, stage, log) or not modules.is_dir() or modules.is_symlink():
+            shutil.rmtree(stage)
+            raise Blocked(f"dependency setup: frozen Bun install failed; inspect private {log.name}")
+        link.symlink_to(modules)
+        # On interruption retain the stage with the owned checkout. Only a
+        # normally completed phase can relinquish it.
+        yield
+        if link.is_symlink() and link.readlink() == modules:
+            link.unlink()
+        elif os.path.lexists(link):
+            raise Blocked("worker node_modules replaced during execution; inspect retained work")
+        shutil.rmtree(stage)
+
     def _verify(self, spec: dict, candidate: str) -> dict:
         _, data = self._row(spec["attempt_id"])
         profile = self._profile(spec, data)
         self.free_space()
         outcomes = []
         attempt = spec["attempt_id"]
-        # Persist before spawning: a crash between Popen and recording the PID
-        # must not leave a ledger that claims verification descendants are quiet.
         for index, command in enumerate(profile):
-            self._launch(spec, "verification")
             log = self.artifacts(attempt) / f"verification-{index}.log"
-            with log.open("wb") as output:
-                os.chmod(log, 0o600)
-                process = subprocess.Popen(command, cwd=self.checkout(spec), stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
-                self._update(attempt, local_pgid=process.pid)
-                try:
-                    code = process.wait(timeout=spec.get("limits", {}).get("verification_seconds", 900))
-                except subprocess.TimeoutExpired:
-                    os.killpg(process.pid, signal.SIGKILL)
-                    process.wait()
-                    raise Blocked("verification deadline exceeded; inspect private log")
-                finally:
-                    # A trusted check which leaves background work is not done.
-                    try:
-                        os.killpg(process.pid, 0)
-                    except ProcessLookupError:
-                        self._update(attempt, local_pgid=None)
-                    else:
-                        raise Blocked("verification left active descendants; inspection required")
+            code = self._local_command(spec, "verification", command, self.checkout(spec), log)
             outcomes.append({"argv": command, "returncode": code, "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest()})
             evidence = {"candidate_sha": candidate, "commands": outcomes}
             private_write(self.artifacts(attempt) / "verification.json", canonical(evidence))
             self._update(attempt, verification=evidence)
             if code:
-                raise Blocked("trusted verification failed; inspect private log")
+                raise Blocked(f"trusted verification failed (exit {code}); inspect private {log.name}")
         return {"candidate_sha": candidate, "commands": outcomes}
 
     def _complete_coding(self, spec: dict, observed: dict, state: str, *, summary: dict | None = None,
@@ -809,7 +868,8 @@ class Worker:
         paths = self._check_scope(spec, data, git)
         if not paths and spec["stage"] != "conflicts":
             raise Blocked("candidate has no content changes; empty commit publication forbidden")
-        verification = self._verify(spec, data["candidate_sha"])
+        with self._dependencies(spec, "verification"):
+            verification = self._verify(spec, data["candidate_sha"])
         self._check_scope(spec, data, git)
         prompt = review_prompt(spec, data["candidate_sha"], data["manifest_hash"], data["manifest"],
                                git.diff(spec["input_head_sha"], data["candidate_sha"]), verification, result)
@@ -978,7 +1038,12 @@ class Worker:
 
     def reconcile(self) -> list[dict]:
         results = []
-        for row in self.db.execute("SELECT id FROM worker_attempts ORDER BY id").fetchall():
+        marks = ",".join("?" for _ in TERMINAL)
+        rows = self.db.execute(
+            f"SELECT id FROM worker_attempts WHERE json_extract(data, '$.state') NOT IN ({marks}) ORDER BY id",
+            tuple(TERMINAL),
+        ).fetchall()
+        for row in rows:
             attempt = row["id"]
             _, data = self._row(attempt)
             if (not data.get("started") and data["state"] == "accepted") or (data["state"] == "ready_to_publish" and data.get("authorization")):
@@ -992,6 +1057,33 @@ class Worker:
             else:
                 results.append(self.reconcile_attempt(attempt))
         return results
+
+    def cleanup(self, *, apply: bool = False) -> dict:
+        days = self.config.get("successful_checkout_retention_days")
+        if type(days) is not int or days < 1:
+            raise Blocked("cleanup requires a positive successful_checkout_retention_days setting")
+        cutoff = time.time() - days * 86400
+        counts = Counter()
+        rows = self.db.execute(
+            "SELECT id FROM worker_attempts WHERE json_extract(data, '$.state') IN ('noop','pushed')"
+        ).fetchall()
+        for row in rows:
+            attempt = self.identity(row["id"])
+            try:
+                with self.lock("attempt-" + attempt):
+                    spec, data = self._row(attempt)
+                    held = self.db.execute("SELECT 1 FROM worker_branches WHERE attempt_id=?", (attempt,)).fetchone()
+                    if held or not retention.successful(attempt, spec, data):
+                        counts["protected"] += 1
+                        continue
+                    counts.update(retention.clean(self, spec, data, cutoff, apply=apply))
+            except Busy:
+                counts["busy"] += 1
+            except retention.Retain as error:
+                counts[str(error)] += 1
+            except (Blocked, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                counts["errors"] += 1
+        return {"apply": apply, "counts": dict(counts)}
 
     def execute(self, attempt: str) -> dict:
         spec, data = self._row(attempt)
@@ -1046,6 +1138,7 @@ class Worker:
                 os.chmod(parent, 0o700)
             git.prepare(spec["pr"]["head"]["ref"], spec["input_head_sha"], spec["pr"]["base"]["ref"], spec["base_sha"],
                         before_checkout=lambda: self._launch(spec, "checkout"))
+            self._update(attempt, checkout_identity=retention.identity(git.path))
             if spec["stage"] == "conflicts":
                 self._launch(spec, "merge")
                 if not git.begin_conflict_merge(spec["input_head_sha"], spec["base_sha"]):
@@ -1059,15 +1152,19 @@ class Worker:
             self.runner.check_available(git.path, [spec["model"], spec["review_model"]], [spec["agent"], spec["review_agent"]])
             # Triple-dot captures the full PR contribution, not base-only changes.
             merge_base = git.run("merge-base", spec["base_sha"], spec["input_head_sha"]).stdout.decode().strip()
+            self.scratch(attempt)
             prompt = coding_prompt(self._prompt_spec(spec), git.diff(merge_base, spec["input_head_sha"]), skill_text, self.artifacts(attempt), self.helper())
             private_write(self.artifacts(attempt) / "prompt.txt", prompt)
             self._update(attempt, prompt_hash=digest(prompt))
+            # Register ownership before installation so an interrupted install
+            # can use normal inspected recovery without a sessionless exception.
             session = self._create_session(spec, "session_id", f"{spec['pr']['base']['repo']['full_name']} #{spec['pr']['number']} · {spec['stage']} · {attempt}", spec["agent"], spec["model"])
-            self._run_session(spec, session, spec["model"], spec["agent"], prompt, self.artifacts(attempt) / "events.jsonl",
-                              spec.get("limits", {}).get("stage_seconds", 2700), "coding")
-            _, current = self._row(attempt)
-            if not self._sessions_quiet(spec, current):
-                raise Blocked("session or descendants not proved stopped; inspection required")
+            with self._dependencies(spec, "coding"):
+                self._run_session(spec, session, spec["model"], spec["agent"], prompt, self.artifacts(attempt) / "events.jsonl",
+                                  spec.get("limits", {}).get("stage_seconds", 2700), "coding")
+                _, current = self._row(attempt)
+                if not self._sessions_quiet(spec, current):
+                    raise Blocked("session or descendants not proved stopped; inspection required")
             self._update(attempt, quiescent=True)
             _, completed = self._row(attempt)
             try:
@@ -1117,7 +1214,7 @@ class Worker:
                     state = "deadline_exceeded"
                 # Only our own content-free Blocked messages are reportable.
                 reason = str(error) if isinstance(error, Blocked) else "worker tool failure; inspect private owned artifacts"
-                current.update(state=state, quiescent=quiet, publication_state="unpublished", error=reason,
+                current.update(state=state, quiescent=quiet, publication_state="unpublished", error=reason, primary_error=reason,
                                execution_interrupted=not quiet or bool(current.get("execution_interrupted")))
             self._store(attempt, current)
         return self.status(attempt)
@@ -1130,6 +1227,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("transport")
     sub.add_parser("reconcile")
+    cleanup = sub.add_parser("cleanup", help="preview successful scratch and checkout expiry")
+    cleanup.add_argument("--apply", action="store_true", help="remove eligible directories")
     execute = sub.add_parser("execute")
     execute.add_argument("attempt_id")
     resolve = sub.add_parser("resolve-interrupted", help="locally accept inspected best-effort observations without publishing")
@@ -1162,7 +1261,12 @@ def main(argv: list[str] | None = None) -> int:
                                                 accept_sessionless=args.accept_sessionless,
                                                 accept_deleted_branch=args.accept_deleted_branch, reason=args.reason)
         elif args.command == "reconcile":
-            result = worker.reconcile()
+            result = {"states": dict(Counter(item["state"] for item in worker.reconcile()))}
+        elif args.command == "cleanup":
+            result = worker.cleanup(apply=args.apply)
+            if result["counts"].get("errors"):
+                print(canonical(result))
+                return 1
         else:
             result = worker.record_candidate(args.attempt_id)
         print(canonical(result))

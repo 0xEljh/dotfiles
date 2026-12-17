@@ -108,7 +108,8 @@ class RecoveryTests(unittest.TestCase):
         self.addCleanup(other.close)
         self.assertEqual(other.status(self.attempt)["operator_recovery"], result["operator_recovery"])
         self.assertEqual(other.execute(self.attempt)["state"], "blocked")
-        self.assertEqual(other.reconcile()[0]["state"], "blocked")
+        self.assertEqual(other.reconcile(), [])
+        self.assertEqual(other.transport({"operation": "collect"})["attempts"][0]["state"], "blocked")
         self.live.assert_not_called()
         self.worker.submit(specification())
 
