@@ -8,7 +8,11 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlencode
 
-from .common import Blocked, canonical
+from .common import Blocked, PreflightRejected, canonical
+
+
+class ManagedServiceStopped(Blocked):
+    pass
 
 
 class Runner:
@@ -26,6 +30,8 @@ class Runner:
             endpoints = set(re.findall(r"http://(?:127\.0\.0\.1|localhost):[0-9]+", result.stdout.decode()))
         except (OSError, subprocess.SubprocessError, UnicodeError):
             raise Blocked("managed OpenCode endpoint cannot be established without changing services") from None
+        if result.returncode == 0 and result.stdout.strip() == b"stopped":
+            raise ManagedServiceStopped("managed OpenCode service is stopped")
         if result.returncode or len(endpoints) != 1:
             raise Blocked("managed OpenCode endpoint cannot be established without changing services")
         return endpoints.pop()
@@ -77,7 +83,12 @@ class Runner:
         if version.returncode or version.stdout.decode().strip() != self.config["runner_version"]:
             raise Blocked("onboarding: installed runner does not match pinned runner_version")
         server_version = self.config.get("runner_server_version", self.config["runner_version"].removeprefix("opencode v"))
-        if self.api("get", "/api/info", cwd=cwd).get("version") != server_version:
+        try:
+            info = self.api("get", "/api/info", cwd=cwd)
+        except ManagedServiceStopped as error:
+            # Only the read-only contract check can reject startup this way.
+            raise PreflightRejected(str(error)) from error
+        if info.get("version") != server_version:
             raise Blocked("onboarding: explicit shared server does not match pinned runner_version")
         help_result = subprocess.run([self.binary, "run", "--help"], cwd=cwd, capture_output=True, timeout=15)
         help_text = help_result.stdout.decode()

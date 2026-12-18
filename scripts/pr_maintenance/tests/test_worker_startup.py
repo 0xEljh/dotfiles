@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from pr_maintenance import common
 from pr_maintenance.common import Blocked
+from pr_maintenance.runner import Runner
 from pr_maintenance.worker import Worker
 from test_git_ops import GitOps, Repository, git
 from test_worker import specification
@@ -193,6 +194,25 @@ class LocalStartupTests(StartupFixture, unittest.TestCase):
         self.assert_held(result)
         self.assert_repeat_inert(result)
         self.contract.assert_called_once()
+        self.github.assert_not_called()
+        self.assert_no_session()
+
+    def test_stopped_managed_service_releases_branch_but_failed_status_holds_it(self):
+        self.configure_worker(self.root, opencode_connection="managed")
+        self.submit()
+        self.contract.side_effect = Runner(self.config).check_contract
+        version = subprocess.CompletedProcess([], 0, self.config["runner_version"].encode())
+        with patch("pr_maintenance.runner.subprocess.run") as status:
+            status.side_effect = [version, subprocess.CompletedProcess([], 0, b"stopped\n")]
+            result = self.worker.execute(self.spec["attempt_id"])
+        self.assert_clean(result)
+        self.assert_repeat_inert(result)
+        self.spec["attempt_id"] = str(uuid.uuid4())
+        self.submit()
+        with patch("pr_maintenance.runner.subprocess.run") as status:
+            status.side_effect = [version, subprocess.CompletedProcess([], 1, b"stopped\n")]
+            result = self.worker.execute(self.spec["attempt_id"])
+        self.assert_held(result)
         self.github.assert_not_called()
         self.assert_no_session()
 
