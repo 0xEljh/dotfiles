@@ -53,7 +53,20 @@ let
     config.aiTools.opencodePackage
     pkgs.llm-agents.claude-code
     pkgs.llm-agents.codex
+    # T3's Antigravity driver resolves `agy` from PATH and runs `agy acp`.
+    cfg.antigravityPackage
   ];
+
+  # agy 1.5.26 began lazy-loading ACP clients' MCP servers unless the client
+  # opts in to eager loading. T3 releases before 0.1.17 do not opt in, so their
+  # Antigravity turns abort with HTTP 400 when calling T3's own tools.
+  antigravityCliBefore1526 = pkgs.llm-agents.antigravity-cli.overrideAttrs {
+    version = "1.5.25";
+    src = pkgs.fetchurl {
+      url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.25-4542227695927296/linux-x64/cli_linux_x64.tar.gz";
+      hash = "sha512-sUrra+hrpBEe0yfhjGt7YkuxfTTb+dcrnjq7d698rxEIpF/m9IB2Tx6VretoS8QRJkK8DOTVp2N6bu907fheCg==";
+    };
+  };
 
   staticArgs =
     if cfg.useTailscaleServe then [
@@ -191,6 +204,17 @@ in
       description = ''
         Full npm package spec to run via `npx`. When set, this overrides
         `t3Version` and allows targeted patched packages or aliases.
+      '';
+    };
+
+    antigravityPackage = lib.mkOption {
+      type = lib.types.package;
+      default = antigravityCliBefore1526;
+      defaultText = lib.literalMD "Antigravity CLI 1.5.25 (x86_64-linux)";
+      description = ''
+        Antigravity CLI (`agy`) placed on T3's PATH for its Antigravity
+        provider. The default suits T3 releases before 0.1.17; from 0.1.17 on,
+        `pkgs.llm-agents.antigravity-cli` tracks the newest release.
       '';
     };
   };
