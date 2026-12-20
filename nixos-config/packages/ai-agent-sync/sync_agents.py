@@ -1,4 +1,4 @@
-"""Install shared OpenCode/Claude agents and export standalone Codex TOML."""
+"""Install shared OpenCode/Claude/Antigravity agents and export standalone Codex TOML."""
 
 import argparse
 from contextlib import redirect_stdout
@@ -21,6 +21,7 @@ import yaml
 HARNESSES = {
     "opencode": Path(".config/opencode/agents"),
     "claude-code": Path(".claude/agents"),
+    "antigravity": Path(".gemini/config/agents"),
     "codex": None,  # Export only: the qualified Codex build ignores file symlinks.
 }
 RESERVED = {"name", "description", "prompt", "system", "developer_instructions"}
@@ -42,8 +43,18 @@ BUILTINS = {
         "statusline-setup",
         "claude-code-guide",
     },
+    "antigravity": {
+        "self",
+        "browser",
+        "research",
+        "deepagent",
+        "review-agent",
+        "image-generator",
+    },
     "codex": {"default", "worker", "explorer"},
 }
+# Antigravity skips an agent whose list fields have another type.
+ANTIGRAVITY_LISTS = {"tools", "mcpServers", "skills", "preloadSkills"}
 CODEX_PARENT_ONLY = {
     "sandbox_mode",
     "approval_policy",
@@ -161,11 +172,19 @@ def render_shared(source):
                     f"Warning: {path}: {name} overrides a {harness} built-in agent",
                     file=sys.stderr,
                 )
+            if harness == "antigravity":
+                for key in sorted(options.keys() & ANTIGRAVITY_LISTS):
+                    if not isinstance(options[key], list):
+                        raise SyncError(
+                            f"{path}: antigravity {key} must be a YAML list"
+                        )
             native = {"description": description, **options}
             if harness == "opencode":
                 native.setdefault("mode", "subagent")
             else:
                 native["name"] = name
+            if harness == "antigravity":
+                native.setdefault("subagent", True)
             try:
                 if harness == "codex":
                     content = tomli_w.dumps(
@@ -609,7 +628,9 @@ def sync(source_root, home, *, seed_only=False, catalog=None):
     if seed_only:
         print("Native agent seeding complete; shared sync disabled")
         return
-    print("Agent sync complete: OpenCode/Claude installed; Codex exported only")
+    print(
+        "Agent sync complete: OpenCode/Claude/Antigravity installed; Codex exported only"
+    )
     print(
         "Note: files are synced, not running catalogs; OpenCode may need a fresh runtime"
     )

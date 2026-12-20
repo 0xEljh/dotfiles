@@ -7,6 +7,7 @@ secrets.env
 # generated Codex/OpenAI system skills mirror
 ai-tools/shared/skills/.system/
 
+!ai-tools/antigravity/mcp_config.json
 !ai-tools/claude-code/mcp.json
 !ai-tools/claude-code/settings.json
 !ai-tools/opencode/cli.json

@@ -34,9 +34,10 @@ let
     export NPM_CONFIG_LOGLEVEL=warn
     # The selected raw CLI precedes profile paths, which supply project tools.
     export PATH="$PATH:${config.home.homeDirectory}/.nix-profile/bin:/etc/profiles/per-user/${config.home.username}/bin:/run/current-system/sw/bin:/run/wrappers/bin"
-    # T3 downloads Chrome for Testing; its ELF loader needs the Nix libraries.
-    export LD_LIBRARY_PATH="${lib.makeLibraryPath t3BrowserLibraries}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    export NIX_LD_LIBRARY_PATH="$LD_LIBRARY_PATH"
+    # T3 downloads Chrome for Testing, which nix-ld loads with these libraries.
+    # Keep them out of LD_LIBRARY_PATH: spawned agent CLIs are Nix binaries
+    # that may link a newer glibc than this one and would load it instead.
+    export NIX_LD_LIBRARY_PATH="${lib.makeLibraryPath t3BrowserLibraries}''${NIX_LD_LIBRARY_PATH:+:$NIX_LD_LIBRARY_PATH}"
     unset OPENCODE_PASSWORD
   '';
 
@@ -126,6 +127,14 @@ let
       echo ${lib.escapeShellArg "t3-serve: using ${t3PackageSpec}"}
       # Pre-warm the npx cache so the first real run doesn't hang on download.
       npx -y ${t3PackageArg} --version >/dev/null 2>&1 || true
+      # T3 gives each Antigravity instance its own profile and links only
+      # rules, skills and MCP settings from ~/.gemini into it. Link the custom
+      # agents too; a profile created after this start gets them on restart.
+      for profile_config in ${lib.escapeShellArg t3BaseDir}/userdata/providers/antigravity/*/config; do
+        if [ -d "$profile_config" ] && { [ -L "$profile_config/agents" ] || [ ! -e "$profile_config/agents" ]; }; then
+          ln -sfn ${lib.escapeShellArg "${config.home.homeDirectory}/.gemini/config/agents"} "$profile_config/agents"
+        fi
+      done
     '' + (if cfg.bindToTailscaleIp && !cfg.useTailscaleServe then ''
       # Resolve the tailnet IPv4 at start time so renaming the tailnet or
       # changing MagicDNS hostnames doesn't require a rebuild.

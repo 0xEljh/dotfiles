@@ -139,6 +139,34 @@ class ValidationTest(unittest.TestCase):
         )
         self.assertFalse(self.home.exists())
 
+    def test_shared_agents_install_as_antigravity_subagents(self):
+        (self.source / "shared/agents/shared.md").write_text(
+            "---\nname: shared\ndescription: Shared\nharnesses:\n"
+            "  antigravity:\n    tools: [read_file]\n---\n\nPrompt\n"
+        )
+        result = self.run_sync()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        installed = (self.home / ".gemini/config/agents/shared.md").read_text()
+        self.assertIn("name: shared", installed)
+        self.assertIn("subagent: true", installed)
+        self.assertIn("- read_file", installed)
+        self.assertTrue(installed.endswith("Prompt\n"))
+
+    def test_antigravity_rejects_fields_it_would_silently_drop(self):
+        # Antigravity skips the whole agent when these fields are not lists.
+        for field in ("tools: read_file, write_file", "mcpServers:\n      exa: {}"):
+            with self.subTest(field=field):
+                (self.source / "shared/agents/shared.md").write_text(
+                    "---\nname: shared\ndescription: Shared\nharnesses:\n"
+                    f"  antigravity:\n    {field}\n---\n\nPrompt\n"
+                )
+                result = self.run_sync()
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("must be a YAML list", result.stderr)
+                self.assertFalse(
+                    (self.home / ".gemini/config/agents/shared.md").exists()
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

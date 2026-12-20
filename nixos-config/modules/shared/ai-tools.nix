@@ -138,6 +138,33 @@ in
           fi
         }
 
+        # Antigravity sends ''${VAR} in mcp_config.json literally, so fill
+        # placeholders from secrets.env here and keep the result private.
+        render_antigravity_mcp() {
+          local src="$1" dest="$2" tmp
+          if [ ! -f "$src" ]; then
+            echo "Warning: Source not found: $src"
+            return
+          fi
+          mkdir -p "$(dirname "$dest")"
+          tmp="$(mktemp "$dest.tmp.XXXXXX")"
+          if (
+            if [ -r "$HOME/.config/ai-tools/secrets.env" ]; then
+              set -a
+              . "$HOME/.config/ai-tools/secrets.env"
+              set +a
+            fi
+            ${pkgs.jq}/bin/jq 'walk(if type == "string" then gsub("\\$\\{(?<v>[A-Za-z_][A-Za-z0-9_]*)\\}"; env[.v] // "") else . end)' "$src"
+          ) > "$tmp"; then
+            chmod 600 "$tmp"
+            mv "$tmp" "$dest"
+            echo "Rendered Antigravity MCP: $src -> $dest"
+          else
+            rm -f "$tmp"
+            echo "Warning: Failed to render Antigravity MCP config: $src"
+          fi
+        }
+
         mkdir -p "$HOME/.config/ai-tools"
         if [ -f "$HOME/.config/ai-tools/secrets.env" ]; then
           chmod 600 "$HOME/.config/ai-tools/secrets.env"
@@ -179,8 +206,17 @@ in
         link_skills "$AI_TOOLS/shared/skills" "$HOME/.agents/skills"
         concat_with_separator "$AI_TOOLS/shared/AI.md" "$AI_TOOLS/codex/AGENTS.md" "$HOME/.codex/AGENTS.md"
 
-        # --claude installs the pinned CLI's skill under ~/.agents for all
-        # three clients and links Claude's legacy location.
+        # Antigravity: use the ~/.gemini paths that T3 also links into its
+        # Antigravity profiles. The agy CLI reads ~/.agents/skills itself; T3
+        # sessions read only ~/.gemini/config/skills, so point that at the same
+        # set. Subagents get MCP servers only from the global config, so the
+        # research servers live there; this replaces servers added by `agy mcp`.
+        concat_with_separator "$AI_TOOLS/shared/AI.md" "$AI_TOOLS/antigravity/AGENTS.md" "$HOME/.gemini/AGENTS.md"
+        link_config "$HOME/.agents/skills" "$HOME/.gemini/config/skills"
+        render_antigravity_mcp "$AI_TOOLS/antigravity/mcp_config.json" "$HOME/.gemini/config/mcp_config.json"
+
+        # --claude installs the pinned CLI's skill under ~/.agents for every
+        # client and links Claude's legacy location.
         if ! "$HF_CLI" skills add --claude --global --force; then
           echo "Warning: Failed to install the Hugging Face CLI skill"
         fi
@@ -205,6 +241,15 @@ in
           set +a
         fi
         command claude "$@"
+      )
+
+      agy() (
+        if [[ -r "$HOME/.config/ai-tools/secrets.env" ]]; then
+          set -a
+          source "$HOME/.config/ai-tools/secrets.env" || return
+          set +a
+        fi
+        command agy "$@"
       )
     '';
   };

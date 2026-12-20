@@ -65,6 +65,9 @@ harnesses:
           headers:
             Authorization: "Bearer ${PARALLEL_MCP_API_KEY:-}"
           timeout: 15000
+  antigravity:
+    tools: [read_file, write_file, edit_file, search_web]
+    preloadSkills: [research]
 ---
 
 Load and follow the `research` skill. Use it as the complete research workflow.

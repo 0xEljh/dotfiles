@@ -1,0 +1,32 @@
+{
+  "mcpServers": {
+    "arxiv": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "arxiv-mcp-server[pdf]==0.5.0",
+        "--with",
+        "mcp<2",
+        "arxiv-mcp-server",
+        "--storage-path",
+        "${HOME}/.local/share/arxiv-mcp/papers"
+      ],
+      "env": {
+        "MAX_RESULTS": "50",
+        "REQUEST_TIMEOUT": "60"
+      }
+    },
+    "exa": {
+      "url": "https://mcp.exa.ai/mcp",
+      "headers": {
+        "x-api-key": "${EXA_MCP_API_KEY}"
+      }
+    },
+    "parallel": {
+      "url": "https://search.parallel.ai/mcp",
+      "headers": {
+        "Authorization": "Bearer ${PARALLEL_MCP_API_KEY}"
+      }
+    }
+  }
+}
