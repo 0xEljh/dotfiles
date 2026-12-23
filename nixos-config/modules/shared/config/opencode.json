@@ -9,11 +9,25 @@
     "auto": true,
     "buffer": "58%"
   },
-  "model": "openai/gpt-6.1-sol",
+  "model": "openai/gpt-6.2-sol",
+  "agents": {
+    "build": {
+      "model": "openai/gpt-6.2-sol#xhigh"
+    }
+  },
+  "providers": {
+    "openai": {
+      "models": {
+        "gpt-6.2-sol": {
+          "settings": {
+            "reasoningEffort": "xhigh"
+          }
+        }
+      }
+    }
+  },
   "agent": {
     "build": {
-      "model": "openai/gpt-6.1-sol",
-      "variant": "medium",
       "permission": {
         "webfetch": "allow",
         "websearch": "allow",
@@ -28,7 +42,7 @@
       }
     }
   },
-  "small_model": "opencode-go/deepseek-v4-flash",
+  "small_model": "opencode-go/deepseek-v4.1-flash",
   "permission": {
     "*": "allow",
     "arxiv_*": "deny",
