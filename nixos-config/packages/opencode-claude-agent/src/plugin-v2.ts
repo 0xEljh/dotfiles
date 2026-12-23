@@ -22,7 +22,7 @@ export default Plugin.define({
       info: {
         ...Provider.Info.empty(providerID),
         integrationID: Integration.ID.make(PROVIDER_ID),
-        name: "Claude Agent",
+        name: "Claude Agent (review only)",
         package: `aisdk:${new URL("./provider-v2.js", import.meta.url).href}`,
       },
       models: Object.entries(MODELS).map(([id, name]): Model.Info => ({

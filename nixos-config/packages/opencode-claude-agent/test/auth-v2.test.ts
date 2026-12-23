@@ -50,9 +50,20 @@ describe("v2 existing subscription login", () => {
     expect(JSON.stringify(result)).not.toContain("private@example.com")
   })
 
-  test("converts process errors and private output to a fixed diagnostic", async () => {
+  test("reports the login command when Claude exits 1 with a signed-out status", async () => {
     execute.mockRejectedValue(Object.assign(new Error("private@example.com"), {
-      stdout: "account-secret", stderr: "organization-secret",
+      code: 1, stdout: '{"loggedIn":false,"authMethod":"none"}',
+    }))
+    const { checkClaudeLogin } = await import("../src/auth-v2.js")
+    await expect(checkClaudeLogin()).resolves.toEqual({
+      available: false,
+      reason: "Run `claude auth login` before using Claude Agent",
+    })
+  })
+
+  test.each(["account-secret", '{"loggedIn":true,"authMethod":"claude.ai"}'])("fails closed on other process errors: %s", async stdout => {
+    execute.mockRejectedValue(Object.assign(new Error("private@example.com"), {
+      code: 1, stdout, stderr: "organization-secret",
     }))
     const { checkClaudeLogin } = await import("../src/auth-v2.js")
     await expect(checkClaudeLogin()).resolves.toEqual({

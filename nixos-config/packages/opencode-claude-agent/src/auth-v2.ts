@@ -24,6 +24,12 @@ export async function checkClaudeLogin(): Promise<Availability> {
       env: sanitizeClaudeEnvironment(process.env),
       timeout: 30_000,
       maxBuffer: 1024 * 1024,
+    }).catch((error: { code?: unknown; stdout?: unknown }) => {
+      // Claude exits 1 when signed out. Never accept a login from a failed process.
+      if (error.code === 1 && typeof error.stdout === "string" && JSON.parse(error.stdout)?.loggedIn === false) {
+        return { stdout: error.stdout }
+      }
+      throw error
     })
     const status: { loggedIn?: boolean; authMethod?: string } | null = JSON.parse(stdout)
     if (status?.loggedIn === true && status.authMethod === "claude.ai") {
