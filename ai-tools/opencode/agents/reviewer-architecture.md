@@ -5,7 +5,7 @@ description:
   coupling, APIs, or hard-to-reverse decisions. Has no access to
   explore subagents; frontload relevant review context when possible.
 mode: subagent
-model: openai/gpt-6.2-astra#high
+model: openai/gpt-6.3-astra#high
 permission:
   read: allow
   glob: allow

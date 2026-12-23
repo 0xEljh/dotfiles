@@ -5,16 +5,20 @@ After drafting a non-trivial design, run `reviewer`: Fable 5.2 at medium effort
 through the Claude Agent SDK. It is the normal broad review, not an escalation
 reserved for exceptional designs.
 
+For Claude SDK reviews in OpenCode, launch the named reviewer with its model
+pin. A T3 child with only `claude-agent/...` selected starts as `build`, which
+the review-only provider rejects.
+
 Normally add at least one different-model reviewer. Best chosen by design
 requirements:
 
-- `reviewer-independent` (Muse Spark): another broad perspective when no
+- `reviewer-independent` (GLM 5.4): another broad perspective when no
   narrower specialist fits, or when another independent review would help.
-- `reviewer-architecture` (GPT-6.2 Astra): independent reframing, alternatives,
+- `reviewer-architecture` (GPT-6.3 Astra): independent reframing, alternatives,
   module boundaries, coupling, APIs, and hard-to-reverse decisions.
 - `reviewer-systems` (Fable 5.2): state, lifecycle, distributed behavior,
   migrations, rollout, and cross-boundary failure handling.
-- `reviewer-redteam` (GLM 5.3 Flash): security, concurrency, destructive operations,
+- `reviewer-redteam` (GLM 5.4 at `max`): security, concurrency, destructive operations,
   privacy, and public boundaries.
 
 Use these specialists liberally wherever their perspective could change the

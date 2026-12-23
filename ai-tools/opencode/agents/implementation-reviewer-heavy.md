@@ -6,8 +6,8 @@ description:
   is a heavy-weight variant. Use to review deep changes.
 mode: subagent
 hidden: true
-model: opencode-go/muse-spark-1.3-contributor
-variant: xhigh
+model: opencode-go/kimi-k3.1-pro
+variant: high
 permission:
   "*": deny
   read: allow

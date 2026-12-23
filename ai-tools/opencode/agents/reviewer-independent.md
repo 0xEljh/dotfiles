@@ -1,11 +1,11 @@
 ---
 description:
-  Independent broad design reviewer using Muse Spark for a different-model
+  Independent broad design reviewer using GLM 5.4 for a different-model
   perspective alongside the Fable default. Use liberally when no narrower
   specialist fits, or when another independent pass would help. Not
   implementation review. Supply the proposal, not other reviewers' findings.
 mode: subagent
-model: opencode-go/muse-spark-1.3-contributor#high
+model: zai-coding-plan/glm-5.4#high
 permissions:
   - action: "*"
     resource: "*"

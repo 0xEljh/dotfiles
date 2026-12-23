@@ -6,8 +6,7 @@ description:
 harnesses:
   opencode:
     mode: subagent
-    model: openai/gpt-6.2-sol
-    variant: xhigh
+    model: openai/gpt-6.3-astra#xhigh
     permission:
       "*": deny
       read: allow
