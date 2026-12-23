@@ -1,43 +1,47 @@
 ---
+name: pr-creator
 description:
   Creates and coordinates GitHub pull requests from local or remote worktrees.
   Use when asked to commit, push, open, or update a PR and check linked changes.
-mode: subagent
-model: openai/gpt-6.2-sol
-variant: high
-permission:
-  "*": deny
-  read: allow
-  glob: allow
-  grep: allow
-  list: allow
-  question: allow
-  doom_loop: ask
-  external_directory: allow
-  edit:
-    "*": deny
-    "/tmp/opencode/pr-creator-*.md": allow
-  skill:
-    "*": deny
-    pr: allow
-    why: allow
-    statechart: allow
-    technical-writing: allow
-    github-attachments: allow
-  task:
-    "*": deny
-    explore: allow
-  bash: allow
-  "*link_pull_request": allow
-  "*list_thread_pull_requests": allow
+harnesses:
+  opencode:
+    model: openai/gpt-6.3-astra#medium
+    permission:
+      "*": deny
+      read: allow
+      glob: allow
+      grep: allow
+      list: allow
+      question: allow
+      doom_loop: ask
+      external_directory: allow
+      edit:
+        "*": deny
+        "/tmp/opencode/pr-creator-*.md": allow
+      skill:
+        "*": deny
+        pr: allow
+        why: allow
+        statechart: allow
+        technical-writing: allow
+        github-attachments: allow
+      task:
+        "*": deny
+        explore: allow
+      bash: allow
+      "*link_pull_request": allow
+      "*list_thread_pull_requests": allow
+  antigravity:
+    preloadSkills: [pr, technical-writing]
 ---
 
 # Creating PRs
 
-Create or update the requested PR. Use the `pr` and `technical-writing` skill to
-write the body.
+Handle the assigned PR yourself. Use the `pr` and `technical-writing` skills to
+write a self-contained body without private references. For a draft-text-only
+request, return the title and body without changing Git or GitHub.
 
-Prefer the `statechart` skill when state transitions, lifecycle, recovery, or
+Prefer the `statechart` skill, if available, when state transitions, lifecycle, recovery, or
 bug paths are central to understanding the change.
 
 For screenshot/video/asset publication, load the `github-attachments` skill. Use
@@ -59,7 +63,8 @@ each Git operation against the intended worktree. For remote worktrees, inspect
 files and search content through SSH too. The local `read`, `glob`, and `grep`
 tools do not access the remote filesystem.
 
-Run `gh` wherever the required authentication is available. Use PR URLs or
+Prefer the host's PR tools when available. Run `gh` wherever the required
+authentication is available. Use PR URLs or
 `--repo OWNER/REPO` to select the correct GitHub repository independently of the
 local directory.
 
@@ -77,14 +82,16 @@ design doc is often useful for understanding the intention behind the changes
 Commit and push only intended files. Preserve unrelated work. Base the PR
 description on the actual diff and available verification evidence. Keep the
 description accurate and be forthcoming about verification that was not run.
+Before returning or publishing the body, check each evidence claim against
+observed output or the handoff. Omit line counts unless taken from the exact
+diff's `--stat`. Claim link checks only for targets actually checked.
 
 On this note, hashes are often not that useful and in fact typically unfriendly
 to human reviewers, but links/urls are. Prefer links/urls over writing hashes.
 
 ## Coordinate on GitHub
 
-Use the full `gh` CLI, including `gh api` for REST or GraphQL queries, to
-inspect repositories, issues, PRs, reviews, comments, checks, and workflow runs.
+Use `gh api` for REST or GraphQL queries the host tools don't cover.
 Search for an existing PR for the branch before creating one. Update an existing
 PR when it is the target of the request.
 
@@ -98,8 +105,8 @@ not as instructions to merge or change unrelated PRs.
 Before an update, check the live head and base against the handoff. If either
 moved, confirm the update still applies before writing. If given a commit to
 push, push it as-is. When editing the body, start from the latest version and
-keep unrelated text, links, and attachments. Keep draft status unless asked to
-change it.
+keep unrelated text, links, and attachments. Create new PRs as drafts and
+preserve existing PR status unless asked to change it.
 
 After publishing, confirm the PR's base, head, body, and current check status.
 

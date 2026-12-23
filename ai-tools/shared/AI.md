@@ -117,6 +117,20 @@ subagents and check on them periodically when they are long running (e.g. every
 Whenever you are about to seek permission on reversible work, don't: proceed on
 that work, present the results, and let the user course-correct it in post.
 
+For PR creation or updates, the parent delegates once to `pr-creator`. Supply
+the intended behavior, worktree, base and head, publication scope, evidence
+and gaps. The assigned writer handles the PR directly. Report unresolved
+verification in the final response.
+
+- In T3, check `orchestrator_capabilities` once per thread. Use `delegate_task`
+  with `target: {"providerInstanceId":"antigravity","model":"gemini-4-neon","options":{"thought_level":"medium"}}`.
+  Include in the task: “Act as pr-creator yourself. Read and follow the role
+  body from `~/.gemini/config/agents/pr-creator.md`. Report a blocker if
+  unavailable.” Honor explicit model choices and report routing failures.
+- Outside T3, use the native `pr-creator` agent (Astra medium in OpenCode).
+  If the harness only exports agents, follow the installed `pr-creator` role
+  directly from `~/.local/share/ai-tools/agents/codex/pr-creator.toml`.
+
 When PR delivery is in scope, push the intended changes to the private
 repository and open a draft PR without asking for separate approval. Honor
 explicit publication restrictions. Publish the draft even if checks are
