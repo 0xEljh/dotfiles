@@ -135,10 +135,9 @@ class WebhookTests(unittest.TestCase):
                 response = connection.getresponse()
                 response.read()
                 return response.status
-            except ConnectionResetError:
-                # Rejecting before reading an overloaded request can reset TCP.
-                # A bounded refusal is valid; accepting it as work is not.
-                return "connection_reset"
+            except (ConnectionResetError, BrokenPipeError):
+                # The server may close the socket while the client is still sending.
+                return "connection_closed"
             finally:
                 connection.close()
 
@@ -146,7 +145,7 @@ class WebhookTests(unittest.TestCase):
             with ThreadPoolExecutor(max_workers=2) as pool:
                 active = pool.submit(send)
                 self.assertTrue(entered.wait(2))
-                self.assertIn(send(), (503, "connection_reset"))
+                self.assertIn(send(), (503, "connection_closed"))
                 release.set()
                 self.assertEqual(active.result(timeout=3), 202)
         finally:

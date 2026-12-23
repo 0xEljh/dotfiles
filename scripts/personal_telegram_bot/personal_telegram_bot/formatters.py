@@ -251,6 +251,12 @@ def format_health_alert(
 ) -> str:
     if len(transitions) == 1:
         t = transitions[0]
+        disk_label = {"warning": "Low disk space", "critical": "Disk space critical"}.get(t.new)
+        if disk_label and t.name.startswith("disk "):
+            path = t.name.removeprefix("disk ")
+            return _plain_list(f"{disk_label} · {host} {path} · {t.detail}",
+                               [f"Check space: df -h -- {shlex.quote(path)}"],
+                               f"Full status on {host}:\n{details_command}")
         status = _transition_status(t)
         headline = f"{t.name}: {status} on {host}"
         detail = _transition_detail(t)
