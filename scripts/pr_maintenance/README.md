@@ -29,8 +29,9 @@ Use the generated `report_command`. Keep credentials out of JSON and Nix setting
   hours; a commit pushed by someone else may be missing. If the feed is
   unavailable, new discovery stops. Tracked workflows continue. Set `null` to
   disable the filter.
-- Set `models` and `agents` for the three stages below. The example uses
-  `openai/gpt-6.3-astra#medium` and `build` for all three.
+- Set `models` and `agents` for the three stages below. The example reserves
+  Astra for the full PR review in `feedback`. It uses Sol for refinement and
+  conflict resolution, and `build` for all three stages.
   For CLI-managed authentication, set `opencode_connection: "managed"` and pin
   `opencode_server` to the expected loopback URL.
 - To prescribe verification commands for a repository, use argv arrays in

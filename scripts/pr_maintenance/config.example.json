@@ -24,9 +24,9 @@
   "api_budget": 300,
   "stale_after": null,
   "models": {
-    "deep_modules": "openai/gpt-6.3-astra#medium",
-    "feedback": "openai/gpt-6.3-astra#medium",
-    "conflicts": "openai/gpt-6.3-astra#medium"
+    "deep_modules": "openai/gpt-6.2-sol#medium",
+    "feedback": "openai/gpt-6.3-astra#low",
+    "conflicts": "openai/gpt-6.2-sol#medium"
   },
   "agents": {
     "deep_modules": "build",

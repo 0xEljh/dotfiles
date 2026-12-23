@@ -3,8 +3,9 @@
 ## Inspect the deployed private-organization pilot
 
 Inspect the live scope and model settings in `/etc/pr-maintenance/coordinator.json`.
-Check that `models` and `agents` each contain `deep_modules`, `feedback`, and
-`conflicts`. Expect `openai/gpt-6.3-astra#medium` and `build` for each stage.
+Check that `models` lists `openai/gpt-6.2-sol#medium` for `deep_modules` and
+`conflicts`, and `openai/gpt-6.3-astra#low` for `feedback`. Expect `build`
+under `agents` for all three stages.
 The refinement stage (`deep_modules`) uses both `designing-deep-modules` and
 `cleanup-basic`. Verify that the worker can read both skills in `skills_dir`.
 The pilot uses best-effort observations; these cannot prove detached processes stopped.
