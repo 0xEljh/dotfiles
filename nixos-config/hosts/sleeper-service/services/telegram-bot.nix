@@ -158,7 +158,7 @@ in
       mkOneshot "Weekly paper-log dispatch (unrefined sightings nudge)" "send papers";
 
     personal-telegram-bot-t3-pairings =
-      let base = mkOneshot "Publish T3 links and notify on new client pairings" "send t3-pairings --remote-host contents-may-differ --remote-label contents-may-differ";
+      let base = mkOneshot "Publish T3 links and notify on new client pairings" "send t3-pairings --local-db /home/elijah/.t3/userdata/statev2.sqlite --remote-host contents-may-differ --remote-label contents-may-differ";
       in base // {
         serviceConfig = base.serviceConfig // {
           # Two bounded host probes/creates and Telegram delivery, plus session queries.
