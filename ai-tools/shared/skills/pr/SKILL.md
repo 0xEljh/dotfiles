@@ -151,11 +151,15 @@ Use the `why` skill to do this.
 
 ### Evidence
 
-Use before-and-after screenshots when they make the change easier to see. Use a
-short clip when the steps or timing matter.
+For changes to visible UI, include screenshots in the PR body:
 
-For screenshots and clips, load `github-attachments` before asking the user to
-upload manually.
+- Existing UI: show before and after under comparable conditions.
+- New UI: show the rendered result.
+- When interaction or timing matters, include a short clip.
+
+Reuse screenshots from verification when available. Otherwise, capture them
+from the running application. Use `github-attachments` to publish the media
+and verify that it appears in the PR body.
 
 Don't spam. The fact that all tests pass is expected. The approach taken to
 write the code is internal. Do not cite internal documentation or notes. Those
