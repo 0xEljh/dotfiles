@@ -94,12 +94,8 @@
         '')}/bin/${scriptName}";
       };
       mkDarwinApps = system: {
-        "apply" = mkApp "apply" system;
         "build" = mkApp "build" system;
         "build-switch" = mkApp "build-switch" system;
-        "copy-keys" = mkApp "copy-keys" system;
-        "create-keys" = mkApp "create-keys" system;
-        "check-keys" = mkApp "check-keys" system;
         "rollback" = mkApp "rollback" system;
       };
 
@@ -137,6 +133,17 @@
         "rollback" = mkShellApp system "rollback" [ pkgs.nh ] ''
           exec nh os rollback "$@"
         '';
+      };
+
+      linuxHome = module: {
+        home-manager = {
+          useGlobalPkgs = true;
+          useUserPackages = true;
+          extraSpecialArgs = inputs;
+          backupFileExtension = "backup";
+          overwriteBackup = true;
+          users.${user} = import module;
+        };
       };
 
       mkQualityApps = system: {
@@ -227,16 +234,8 @@
           specialArgs = inputs // { inherit llmAgentsOverlay; };
           modules = [
             sops-nix.nixosModules.sops
-            home-manager.nixosModules.home-manager {
-              home-manager = {
-                useGlobalPkgs = true;
-                useUserPackages = true;
-                extraSpecialArgs = inputs;
-                backupFileExtension = "backup";
-                overwriteBackup = true;
-                users.${user} = import ./modules/new-pc/home-manager.nix;
-              };
-            }
+            home-manager.nixosModules.home-manager
+            (linuxHome ./modules/new-pc/home-manager.nix)
             ./hosts/new-pc
           ];
         };
@@ -245,21 +244,13 @@
           system = "x86_64-linux";
           specialArgs = inputs // { inherit llmAgentsOverlay; };
           modules = [
-	    {
+            {
               # Update this host's kernel without changing the userspace package pin.
               boot.kernelPackages = nixpkgs-kernel.legacyPackages.x86_64-linux.linuxPackages_6_18;
             }
-	    sops-nix.nixosModules.sops
-	    home-manager.nixosModules.home-manager {
-	      home-manager = {
-	        useGlobalPkgs = true;
-		useUserPackages = true;
-		extraSpecialArgs = inputs;
-		backupFileExtension = "backup";
-		overwriteBackup = true;
-		users.${user} = import ./modules/sleeper-service/home-manager.nix;
-		};
-	    }
+            sops-nix.nixosModules.sops
+            home-manager.nixosModules.home-manager
+            (linuxHome ./modules/sleeper-service/home-manager.nix)
             ./hosts/sleeper-service
           ];
         };
@@ -267,19 +258,11 @@
         # NixOS on WSL inside central-node
         contents-may-differ = nixpkgs.lib.nixosSystem {
           system = "x86_64-linux";
-          specialArgs = inputs // { inherit nixos-wsl llmAgentsOverlay; };
+          specialArgs = inputs // { inherit llmAgentsOverlay; };
           modules = [
             sops-nix.nixosModules.sops
-            home-manager.nixosModules.home-manager {
-              home-manager = {
-                useGlobalPkgs = true;
-                useUserPackages = true;
-                extraSpecialArgs = inputs;
-                backupFileExtension = "backup";
-                overwriteBackup = true;
-                users.${user} = import ./modules/wsl/home-manager.nix;
-              };
-            }
+            home-manager.nixosModules.home-manager
+            (linuxHome ./modules/wsl/home-manager.nix)
             ./hosts/wsl
             ./modules/wsl/configuration.nix
           ];

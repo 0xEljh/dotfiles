@@ -109,7 +109,7 @@
     };
     settings = {
       user.name = "0xEljh";
-      user.email = "elijahng96@gmail.com";
+      user.email = if pkgs.stdenv.hostPlatform.isLinux then "elijah@0xeljh.com" else "elijahng96@gmail.com";
       init.defaultBranch = "main";
       core = {
         editor = "vim";
@@ -120,6 +120,8 @@
       diff.external = "${pkgs.difftastic}/bin/difft";
       pager.diff = "";
       pager.show = "";
+    } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+      credential.helper = "${pkgs.gh}/bin/gh auth git-credential";
     };
   };
 
@@ -165,7 +167,6 @@
       set directory=~/.config/vim/swap
 
       set relativenumber
-      set rnu
 
       set tabstop=8
       set shiftwidth=2
@@ -174,11 +175,6 @@
 
       set incsearch
       set gdefault
-
-      set nocompatible
-      set laststatus=2
-      let g:airline_theme='bubblegum'
-      let g:airline_powerline_fonts = 1
 
       let mapleader=","
       let maplocalleader=" "

@@ -61,12 +61,9 @@ export class AdmissionController {
     return () => {
       if (released) return
       released = true
-      const waiter = this.queue.shift()
+      const waiter = this.queue[0]
       if (waiter) {
-        clearTimeout(waiter.timer)
-        if (waiter.onAbort) {
-          waiter.signal?.removeEventListener("abort", waiter.onAbort)
-        }
+        this.remove(waiter)
         waiter.resolve(this.releaseOnce())
         return
       }
