@@ -95,6 +95,14 @@ regression.
 - Back concurrency claims with jitter/stress tests and performance claims with
   benchmarks.
 
+## Short SSH checks
+
+If a task has several short, read-only checks with the same SSH destination
+and options, you can save handshakes by batching them in one remote shell.
+For example, `ssh host 'uname -s && uname -m'` stops at the first failure.
+Keep calls separate if checks need their own login, shell, input, or exit
+status, or if a result determines what to run next.
+
 ## Maximise exploration/search during planning
 
 MAXIMISE SEARCH EFFORTS WHEN PLANNING/DESIGNING. Launch multiple background
