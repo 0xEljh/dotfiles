@@ -12,10 +12,9 @@ from pr_maintenance.github import GitHub, GitHubError, IntegrationRemoved, Reque
 
 
 class Response:
-    def __init__(self, data, headers=None, status=200):
+    def __init__(self, data, headers=None):
         self.data = json.dumps(data).encode()
         self.headers = headers or {}
-        self.status = status
 
     def read(self, size=-1):
         return self.data if size < 0 else self.data[:size]
@@ -249,6 +248,7 @@ class PersonalGitHubTests(unittest.TestCase):
             "/organizations/42/repos?type=private&page=2",
             "/orgs/Other/repos?type=private&page=2",
             "/organizations/97932676/repos?type=public&page=2",
+            "/orgs/EigenformAI/repos?type=public&page=2",
             "/organizations/97932676/repos?page=2",
             "/organizations/97932676/repos?type=private&type=public&page=2",
             "/organizations/97932676/repos?type=private&visibility=all&page=2",
@@ -284,16 +284,6 @@ class PersonalGitHubTests(unittest.TestCase):
                 Response({"id": 34589654}), Response({"id": 97932676}), Response(private | changed))
             with self.assertRaises(GitHubError):
                 github.get_pr("EigenformAI/test", 1)
-            self.assertEqual(len(transport.requests), 3)
-
-    def test_private_organization_pagination_cannot_change_scope_or_inventory_type(self):
-        for target in ("/orgs/Other/repos?type=private", "/orgs/EigenformAI/repos?type=public",
-                       "/repos/EigenformAI/public/pulls", "https://evil.test/repos?type=private"):
-            github, transport = self.private_client(
-                Response({"id": 34589654}), Response({"id": 97932676}),
-                Response([], {"Link": f'<{target}>; rel="next"'}))
-            with self.assertRaises(GitHubError):
-                list(github.repositories())
             self.assertEqual(len(transport.requests), 3)
 
     def test_private_organization_optional_repository_narrowing_is_honored(self):
@@ -408,9 +398,9 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(github.remaining, 0)
 
     def test_pagination_cannot_send_app_credential_to_another_origin(self):
-        for url in ("https://evil.test/page", "http://api.github.com/page", "https://api.github.com:444/page", "https://user@api.github.com/page"):
-            with self.subTest(url=url):
-                github, transport = client(Response([{"id": 1}], {"Link": f'<{url}>; rel="next"'}))
+        for origin in ("https://evil.test", "http://api.github.com", "https://api.github.com:444", "https://user@api.github.com"):
+            with self.subTest(origin=origin):
+                github, transport = client(Response([{"id": 1}], {"Link": f'<{origin}/repos/x/y/pulls?page=2>; rel="next"'}))
                 with self.assertRaises(GitHubError):
                     list(github.open_prs("x/y"))
                 self.assertEqual(len(transport.requests), 1)

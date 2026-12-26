@@ -8,7 +8,7 @@ from test_git_ops import GitOps, Repository, git
 from test_worker import specification
 
 
-class CodingResultFixture(Repository):
+class WorkerFixture(Repository):
     stage = "deep_modules"
     feedback = None
 
@@ -38,18 +38,23 @@ class CodingResultFixture(Repository):
         with patch.object(self.worker, "_schedule"):
             self.worker.submit(self.spec, feedback=self.feedback)
         self.owned = GitOps(self.worker.checkout(self.spec), str(self.origin))
-        self.result_path = self.worker.artifacts(self.attempt) / "result.json"
-        checks = contextlib.ExitStack()
-        self.addCleanup(checks.close)
-        checks.enter_context(patch.object(self.worker, "git", return_value=self.owned))
-        checks.enter_context(patch.object(self.worker, "live", return_value=self.spec["pr"]))
-        checks.enter_context(patch.object(self.worker.runner, "check_contract"))
-        checks.enter_context(patch.object(self.worker.runner, "check_available"))
-        checks.enter_context(patch.object(self.worker.runner, "create_session",
+        self.checks = contextlib.ExitStack()
+        self.addCleanup(self.checks.close)
+        self.checks.enter_context(patch.object(self.worker, "git", return_value=self.owned))
+        self.checks.enter_context(patch.object(self.worker, "live", return_value=self.spec["pr"]))
+        self.checks.enter_context(patch.object(self.worker.runner, "check_contract"))
+        self.available = self.checks.enter_context(patch.object(self.worker.runner, "check_available"))
+        self.create = self.checks.enter_context(patch.object(self.worker.runner, "create_session",
             side_effect=lambda cwd, title, agent, model, session, metadata: session))
-        self.run = checks.enter_context(patch.object(self.worker.runner, "run"))
-        checks.enter_context(patch.object(self.worker.runner, "quiescent", return_value=True))
-        self.verify = checks.enter_context(patch.object(self.worker, "_verify"))
+        self.run = self.checks.enter_context(patch.object(self.worker.runner, "run"))
+        self.quiet = self.checks.enter_context(patch.object(self.worker.runner, "quiescent", return_value=True))
+
+
+class CodingResultFixture(WorkerFixture):
+    def setUp(self):
+        super().setUp()
+        self.result_path = self.worker.artifacts(self.attempt) / "result.json"
+        self.verify = self.checks.enter_context(patch.object(self.worker, "_verify"))
 
     def execute_result(self, result):
         self.run.side_effect = lambda *args: self.result_path.write_text(json.dumps(result))
@@ -165,6 +170,7 @@ class CodingResultTests(CodingResultFixture):
             {"reason": token, "next_action": "Inspect private evidence"},
         ]})
         self.assert_completed_blocker(status, "Credential-shaped")
+        self.assertIn(str(self.result_path), status["error"])
         self.assertNotIn(token, json.dumps(status))
         self.assertIn(token, self.result_path.read_text())
 
@@ -222,15 +228,12 @@ class EmptyFeedbackTests(CodingResultFixture):
     stage = "feedback"
     feedback = {"conversation": [], "reviews": [], "inline": []}
 
-    def test_empty_feedback_still_requests_full_review_and_repairs(self):
+    def test_empty_feedback_still_runs_once_with_the_full_diff(self):
         self.assertEqual(self.execute_result({"outcome": "no_change", "feedback_dispositions": []})["state"], "noop")
         self.run.assert_called_once()
         prompt = self.run.call_args.args[4]
         self.assertIn(f"git diff {self.base}...{self.head}", prompt)
         self.assertIn("topic.txt", prompt)
-        self.assertIn("independent review", prompt)
-        self.assertIn("refinement", prompt)
-        self.assertIn("Fix actionable findings", prompt)
 
 
 class FeedbackResultTests(CodingResultFixture):

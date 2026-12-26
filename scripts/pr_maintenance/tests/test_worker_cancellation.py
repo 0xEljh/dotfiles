@@ -1,5 +1,4 @@
 import concurrent.futures
-import contextlib
 import json
 import random
 import subprocess
@@ -9,44 +8,14 @@ from unittest.mock import Mock, patch
 
 from pr_maintenance.common import Blocked
 from pr_maintenance.worker import Worker
-from test_git_ops import GitOps, Repository
 from test_worker import specification
+from test_worker_results import WorkerFixture
 
 
-class CancellationTests(Repository):
+class CancellationTests(WorkerFixture):
     def setUp(self):
         super().setUp()
-        self.config = {
-            "state_dir": str(self.root / "state"), "checkout_root": str(self.root / "checkouts"),
-            "skills_dir": str(self.root / "skills"), "execution_enabled": True,
-            "rollout_acknowledged": True, "quiescence_mode": "best_effort",
-            "best_effort_acknowledged": True, "runner_version": "pinned",
-            "opencode_server": "http://localhost:1234", "min_free_bytes": 0,
-            "config_file": "/fixed/config.json", "worker_executable": "/fixed/bin/pr-worker",
-        }
-        for name in ("designing-deep-modules", "cleanup-basic"):
-            skill = self.root / "skills" / name
-            skill.mkdir(parents=True)
-            (skill / "SKILL.md").write_text("Keep scope narrow.")
-        self.spec = specification()
-        self.spec["input_head_sha"] = self.spec["pr"]["head"]["sha"] = self.head
-        self.spec["base_sha"] = self.spec["pr"]["base"]["sha"] = self.base
-        self.attempt = self.spec["attempt_id"]
-        self.worker = Worker(self.config)
-        self.addCleanup(self.worker.close)
-        with patch.object(self.worker, "_schedule"):
-            self.worker.submit(self.spec)
-        self.owned = GitOps(self.worker.checkout(self.spec), str(self.origin))
-        self.checks = contextlib.ExitStack()
-        self.addCleanup(self.checks.close)
-        self.checks.enter_context(patch.object(self.worker, "git", return_value=self.owned))
-        self.checks.enter_context(patch.object(self.worker, "live", return_value=self.spec["pr"]))
-        self.checks.enter_context(patch.object(self.worker.runner, "check_contract"))
-        self.available = self.checks.enter_context(patch.object(self.worker.runner, "check_available"))
-        self.create = self.checks.enter_context(patch.object(self.worker.runner, "create_session",
-            side_effect=lambda cwd, title, agent, model, session, metadata: session))
-        self.run = self.checks.enter_context(patch.object(self.worker.runner, "run"))
-        self.checks.enter_context(patch.object(self.worker.runner, "quiescent", return_value=False))
+        self.quiet.return_value = False
         self.checks.enter_context(patch.object(self.worker, "_systemctl", return_value=True))
         self.interrupt = self.checks.enter_context(patch.object(self.worker.runner, "interrupt"))
 

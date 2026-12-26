@@ -308,14 +308,6 @@ class GitStartupTests(StartupFixture, Repository):
         self.git_factory = self.mock_method(self.worker, "git", return_value=self.startup_ops)
         self.external += (self.git_factory,)
 
-    def advance(self, branch):
-        git(self.seed, "checkout", branch)
-        (self.seed / "advance.txt").write_text("concurrent branch update\n")
-        git(self.seed, "add", ".")
-        git(self.seed, "commit", "-m", "concurrent update")
-        git(self.seed, "push", "origin", branch)
-        return git(self.seed, "rev-parse", "HEAD")
-
     def assert_partial_preserved(self, result, advanced, slot):
         checkout = self.startup_ops.path
         self.assertTrue((checkout / ".git").is_dir())

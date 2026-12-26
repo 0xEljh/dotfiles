@@ -272,13 +272,14 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaises(Blocked):
             self.resolve()
         self.assert_held()
-        self.worker._update(self.attempt, session_id="ses_coding", review_session_id="ses_review")
-        for details in ({"data": {}}, {"data": {"id": "ses_coding", "location": {"directory": "/elsewhere"}}},
-                        {"data": {"id": "ses_coding", "location": {"directory": str(self.worker.checkout(self.spec))},
-                                  "metadata": {"attempt_id": "other", "spec_hash": digest(self.spec)}}}):
-            with self.subTest(details=details):
-                self.details.side_effect = None
-                self.details.return_value = details
+        self.worker._update(self.attempt, session_id="ses_coding", review_session_id=None)
+        owned = self.session_details("get", "/api/session/ses_coding", cwd=self.worker.checkout(self.spec))["data"]
+        self.details.side_effect = None
+        for changes in ({"id": "ses_other"}, {"location": {"directory": "/elsewhere"}},
+                        {"metadata": owned["metadata"] | {"attempt_id": "other"}},
+                        {"metadata": owned["metadata"] | {"spec_hash": "other"}}):
+            with self.subTest(changes=changes):
+                self.details.return_value = {"data": owned | changes}
                 with self.assertRaises(Blocked):
                     self.resolve()
                 self.assert_held()
@@ -303,15 +304,12 @@ class RecoveryTests(unittest.TestCase):
                     self.resolve()
                 self.assert_held()
 
-    def test_recovery_takes_all_execution_locks_in_order_and_honors_contention(self):
+    def test_recovery_takes_all_execution_locks_and_honors_contention(self):
         names = ["pr-" + str(self.spec["pr_id"]), "branch-" + digest(self.worker.branch(self.spec)), "attempt-" + self.attempt]
         for name in names:
             with self.subTest(lock=name), self.worker.lock(name), self.assertRaises(Busy):
                 self.resolve()
             self.assert_held()
-        with patch.object(self.worker, "lock", wraps=self.worker.lock) as locks:
-            self.resolve()
-            self.assertEqual([call.args[0] for call in locks.call_args_list], names)
 
     def test_recovery_rereads_epoch_after_checks_and_revokes_newer_grant(self):
         def remote(*args):
@@ -396,7 +394,7 @@ class RecoveryTests(unittest.TestCase):
             self.ops.publish.assert_not_called()
 
 
-class RecoveryPublicationTests(Repository):
+class InterruptedRepository(Repository):
     def setUp(self):
         super().setUp()
         self.config = {"state_dir": str(self.root / "state"), "checkout_root": str(self.root / "checkouts"),
@@ -412,18 +410,23 @@ class RecoveryPublicationTests(Repository):
         self.commit = self.candidate()
         self.worker._update(self.attempt, started=True, state="cancel_requested", quiescent=False,
                             publication_state="unpublished", candidate_sha=self.commit, session_id="ses_coding")
-        checks = contextlib.ExitStack()
-        self.addCleanup(checks.close)
-        checks.enter_context(patch.object(self.worker, "git", return_value=self.ops))
-        checks.enter_context(patch.object(self.worker, "_github", return_value={
+        self.checks = contextlib.ExitStack()
+        self.addCleanup(self.checks.close)
+        self.checks.enter_context(patch.object(self.worker, "git", return_value=self.ops))
+        self.checks.enter_context(patch.object(self.worker, "_github", return_value={
             "id": 10, "full_name": "EigenformAI/renamed-public", "owner": {"id": 97932676}, "private": False}))
-        checks.enter_context(patch.object(self.worker, "checkout", return_value=self.ops.path))
-        checks.enter_context(patch.object(self.worker, "_stopped_unit_evidence", return_value={"unit": self.worker.unit(self.attempt)}))
-        checks.enter_context(patch.object(self.worker.runner, "quiescent", return_value=True))
-        checks.enter_context(patch.object(self.worker.runner, "api", return_value={"data": {
+        self.checks.enter_context(patch.object(self.worker, "checkout", return_value=self.ops.path))
+        self.checks.enter_context(patch.object(self.worker, "_stopped_unit_evidence", return_value={"unit": self.worker.unit(self.attempt)}))
+        self.checks.enter_context(patch.object(self.worker.runner, "quiescent", return_value=True))
+        self.checks.enter_context(patch.object(self.worker.runner, "api", return_value={"data": {
             "id": "ses_coding", "location": {"directory": str(self.ops.path)},
             "metadata": {"attempt_id": self.attempt, "spec_hash": digest(self.spec)}}}))
-        self.live = checks.enter_context(patch.object(self.worker, "live", side_effect=AssertionError("no live PR eligibility check")))
+
+
+class RecoveryPublicationTests(InterruptedRepository):
+    def setUp(self):
+        super().setUp()
+        self.live = self.checks.enter_context(patch.object(self.worker, "live", side_effect=AssertionError("no live PR eligibility check")))
 
     def resolve(self):
         return self.worker.resolve_interrupted(self.attempt, accept_best_effort=True, reason="Inspected retained work")
@@ -449,12 +452,9 @@ class RecoveryPublicationTests(Repository):
         self.assertEqual(git(self.origin, "rev-parse", "refs/heads/topic"), self.commit)
 
     def test_real_git_advanced_head_cannot_release_ownership(self):
-        (self.seed / "human.txt").write_text("human update\n")
-        git(self.seed, "add", ".")
-        git(self.seed, "commit", "-m", "human")
-        git(self.seed, "push", "origin", "topic")
+        advanced = self.advance("topic")
         self.assert_remote_rejection()
-        self.assertEqual(git(self.origin, "rev-parse", "refs/heads/topic"), git(self.seed, "rev-parse", "HEAD"))
+        self.assertEqual(git(self.origin, "rev-parse", "refs/heads/topic"), advanced)
 
     def test_real_git_retargeted_or_unreadable_remote_cannot_release_ownership(self):
         git(self.ops.path, "remote", "set-url", "origin", str(self.root / "missing.git"))

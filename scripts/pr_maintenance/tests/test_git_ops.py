@@ -47,6 +47,14 @@ class Repository(unittest.TestCase):
         git(self.ops.path, "commit", "-m", "maintenance")
         return git(self.ops.path, "rev-parse", "HEAD")
 
+    def advance(self, branch, path="advance.txt", text="concurrent branch update\n"):
+        git(self.seed, "checkout", branch)
+        (self.seed / path).write_text(text)
+        git(self.seed, "add", ".")
+        git(self.seed, "commit", "-m", "concurrent update")
+        git(self.seed, "push", "origin", branch)
+        return git(self.seed, "rev-parse", "HEAD")
+
 
 class WorktreeIntegrityTests(Repository):
     def test_hidden_edits_are_not_clean_or_a_valid_candidate(self):
@@ -92,11 +100,7 @@ class PublicationTests(Repository):
 
     def test_concurrent_head_update_is_never_overwritten(self):
         candidate = self.candidate()
-        (self.seed / "human.txt").write_text("human\n")
-        git(self.seed, "add", ".")
-        git(self.seed, "commit", "-m", "human")
-        git(self.seed, "push", "origin", "topic")
-        moved = git(self.seed, "rev-parse", "HEAD")
+        moved = self.advance("topic")
         with self.assertRaisesRegex(Blocked, "head advanced"):
             self.ops.publish("topic", self.head, candidate)
         self.assertEqual(git(self.origin, "rev-parse", "refs/heads/topic"), moved)
@@ -107,40 +111,22 @@ class PublicationTests(Repository):
         moved = []
         def racing_run(*args, **kwargs):
             if args[0] == "push":
-                (self.seed / "human.txt").write_text("concurrent human change\n")
-                git(self.seed, "add", ".")
-                git(self.seed, "commit", "-m", "human race")
-                git(self.seed, "push", "origin", "topic")
-                moved.append(git(self.seed, "rev-parse", "HEAD"))
+                moved.append(self.advance("topic"))
             return original_run(*args, **kwargs)
         with patch.object(self.ops, "run", side_effect=racing_run), self.assertRaises(Blocked):
             self.ops.publish("topic", self.head, candidate)
         self.assertEqual(git(self.origin, "rev-parse", "refs/heads/topic"), moved[0])
 
     def test_clean_divergence_is_noop_without_merge_commit(self):
-        git(self.seed, "checkout", "main")
-        (self.seed / "base.txt").write_text("new base\n")
-        git(self.seed, "add", ".")
-        git(self.seed, "commit", "-m", "base")
-        git(self.seed, "push", "origin", "main")
-        base = git(self.seed, "rev-parse", "HEAD")
+        base = self.advance("main")
         self.ops.fetch("main", "base")
         self.assertFalse(self.ops.begin_conflict_merge(self.head, base))
         self.assertEqual(git(self.ops.path, "rev-parse", "HEAD"), self.head)
         self.assertTrue(self.ops.clean())
 
     def test_conflicting_merge_retains_index_and_rejects_markers(self):
-        (self.seed / "code.txt").write_text("topic intent\n")
-        git(self.seed, "add", ".")
-        git(self.seed, "commit", "-m", "topic conflict")
-        git(self.seed, "push", "origin", "topic")
-        head = git(self.seed, "rev-parse", "HEAD")
-        git(self.seed, "checkout", "main")
-        (self.seed / "code.txt").write_text("base intent\n")
-        git(self.seed, "add", ".")
-        git(self.seed, "commit", "-m", "base conflict")
-        git(self.seed, "push", "origin", "main")
-        base = git(self.seed, "rev-parse", "HEAD")
+        head = self.advance("topic", "code.txt", "topic intent\n")
+        base = self.advance("main", "code.txt", "base intent\n")
         other = GitOps(self.root / "conflict", str(self.origin))
         other.prepare("topic", head, "main", base)
         git(other.path, "config", "user.name", "Test")
@@ -174,12 +160,7 @@ class PublicationTests(Repository):
             self.assertEqual(self.ops.head(), candidate)
 
     def test_merge_commit_only_permitted_with_exact_conflict_parent_contract(self):
-        git(self.seed, "checkout", "main")
-        (self.seed / "base.txt").write_text("base change\n")
-        git(self.seed, "add", ".")
-        git(self.seed, "commit", "-m", "base advance")
-        git(self.seed, "push", "origin", "main")
-        base = git(self.seed, "rev-parse", "HEAD")
+        base = self.advance("main", "base.txt")
         self.ops.fetch("main", "base")
         git(self.ops.path, "merge", "--no-ff", base, "-m", "merge")
         candidate = self.ops.head()

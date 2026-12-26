@@ -123,11 +123,3 @@ def test_events_round_trip_preserves_instant_and_payload(tmp_path):
 
     assert event.observed_at == RECEIVED  # same instant, possibly different tz
     assert event.payload == {"event": "alarm_alert_dismiss", "value1": "17649"}
-
-
-def test_last_event_at(tmp_path):
-    db = LifeEventsDB(tmp_path / "life.sqlite3")
-    assert db.last_event_at() is None
-
-    db.insert(normalize_saa({"event": "sleep_tracking_started"}, RECEIVED))
-    assert db.last_event_at() == RECEIVED

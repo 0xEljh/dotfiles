@@ -1,7 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
-#     "requests",
 #     "notion-client",
 #     "python-dotenv",
 # ]
@@ -63,7 +62,6 @@ AW_TABLE_HEADER = "Hour"
 DEEP_WORK_DEV_TOOLS_THRESHOLD = 30 * 60
 DEEP_WORK_ACTIVE_TIME_THRESHOLD = 50 * 60
 SHALLOW_WORK_PLANNING_THRESHOLD = 30 * 60
-SHALLOW_WORK_ACTIVE_TIME_THRESHOLD = 50 * 60
 
 
 def load_aw_data_for_journal_day(journal_date: date) -> dict:
@@ -271,11 +269,6 @@ def aggregate_coding_tools_time(
     return dict(tool_time)
 
 
-def count_ai_chat_minutes(ai_time: dict) -> int:
-    total_seconds = sum(ai_time.values())
-    return max(0, round(total_seconds / 60))
-
-
 def aggregate_planning_time(
     window_events: list, web_events: list, ai_chat_time: dict
 ) -> dict:
@@ -379,30 +372,9 @@ def compute_hourly_stats(all_data: dict, phone_hours: dict | None = None) -> dic
 
         top_sites = sorted(site_time.items(), key=lambda x: -x[1])[:3]
 
-        notion_time = app_time.get("notion", 0)
-        notion_time += site_time.get("www.notion.so", 0)
-        notion_time += site_time.get("notion.so", 0)
-
-        coding_time = sum(
-            time for app, time in app_time.items() if app in CODING_APPS
-        )
-        coding_time += sum(
-            event.get("duration", 0) or 0
-            for event in hour_web
-            if get_browser_dev_tool_name(
-                event.get("data", {}).get("url", ""),
-                event.get("data", {}).get("title", ""),
-            )
-        )
-
         ai_chat_time = aggregate_ai_chat_time(hour_web, hour_window)
-        ai_chat_total = sum(ai_chat_time.values())
-
         coding_tools = aggregate_coding_tools_time(hour_window, hour_web)
-        coding_tools_total = sum(coding_tools.values())
-
         planning_tools = aggregate_planning_time(hour_window, hour_web, ai_chat_time)
-        planning_total = sum(planning_tools.values())
 
         for app, seconds in phone_hours.get(hour, {}).items():
             category = phone_app_category(app)
@@ -423,14 +395,9 @@ def compute_hourly_stats(all_data: dict, phone_hours: dict | None = None) -> dic
 
         hourly_stats[hour] = {
             "top_sites": top_sites,
-            "notion_time": notion_time,
-            "coding_time": coding_time,
             "top_apps": top_apps,
             "active_time": active_time,
-            "total_app_time": total_app_time,
-            "total_web_time": total_web_time,
             "ai_chat_time": ai_chat_time,
-            "ai_chat_total": ai_chat_total,
             "coding_tools": coding_tools,
             "coding_tools_total": coding_tools_total,
             "planning_tools": planning_tools,
@@ -438,10 +405,6 @@ def compute_hourly_stats(all_data: dict, phone_hours: dict | None = None) -> dic
         }
 
     return hourly_stats
-
-
-def get_hour_property_name(hour: int) -> str:
-    return f"{hour:02d}:00"
 
 
 def determine_hourly_select_value(hour_stats: dict) -> str | None:
@@ -470,30 +433,21 @@ def format_hour_label(hour: int) -> str:
 
 def compute_daily_summary(hourly_stats: dict) -> dict:
     total_active_time = 0
-    total_coding_time = 0
-    total_notion_time = 0
-    total_ai_chat_time = 0
     total_coding_tools_time = 0
     total_planning_time = 0
     all_apps = defaultdict(float)
     all_sites = defaultdict(float)
-    all_ai_chats = defaultdict(float)
     all_coding_tools = defaultdict(float)
     all_planning_tools = defaultdict(float)
 
     for stats in hourly_stats.values():
-        total_active_time += stats.get("active_time", stats.get("total_app_time", 0))
-        total_coding_time += stats["coding_time"]
-        total_notion_time += stats["notion_time"]
-        total_ai_chat_time += stats.get("ai_chat_total", 0)
+        total_active_time += stats["active_time"]
         total_coding_tools_time += stats.get("coding_tools_total", 0)
         total_planning_time += stats.get("planning_total", 0)
         for app, time in stats["top_apps"]:
             all_apps[app] += time
         for site, time in stats["top_sites"]:
             all_sites[site] += time
-        for ai_site, time in stats.get("ai_chat_time", {}).items():
-            all_ai_chats[ai_site] += time
         for tool, time in stats.get("coding_tools", {}).items():
             all_coding_tools[tool] += time
         for tool, time in stats.get("planning_tools", {}).items():
@@ -501,14 +455,10 @@ def compute_daily_summary(hourly_stats: dict) -> dict:
 
     return {
         "total_active_time": total_active_time,
-        "total_coding_time": total_coding_time,
-        "total_notion_time": total_notion_time,
-        "total_ai_chat_time": total_ai_chat_time,
         "total_coding_tools_time": total_coding_tools_time,
         "total_planning_time": total_planning_time,
         "top_apps": sorted(all_apps.items(), key=lambda x: -x[1])[:5],
         "top_sites": sorted(all_sites.items(), key=lambda x: -x[1])[:5],
-        "ai_chats": sorted(all_ai_chats.items(), key=lambda x: -x[1]),
         "coding_tools": sorted(all_coding_tools.items(), key=lambda x: -x[1]),
         "planning_tools": sorted(all_planning_tools.items(), key=lambda x: -x[1]),
     }
@@ -693,13 +643,13 @@ def fetch_sleep_summary(date_str: str) -> dict | None:
     return botctl_summary("sleep-summary", date_str)
 
 
-def build_activity_contribution(date_str: str, existing_props: dict) -> Contribution:
+def build_activity_contribution(date_str: str) -> Contribution:
     journal_date = datetime.strptime(date_str, "%Y-%m-%d").date()
     aw_data = load_aw_data_for_journal_day(journal_date)
     phone_hours = fetch_phone_hours(date_str)
     if not aw_data and not phone_hours:
         print(f"No desktop or phone activity for {date_str}")
-        return Contribution.empty()
+        return Contribution()
 
     if aw_data:
         print(
@@ -708,7 +658,7 @@ def build_activity_contribution(date_str: str, existing_props: dict) -> Contribu
     hourly_stats = compute_hourly_stats(aw_data, phone_hours=phone_hours)
     if not hourly_stats:
         print("No hourly stats computed")
-        return Contribution.empty()
+        return Contribution()
 
     print(f"Computed stats for {len(hourly_stats)} hours: {sorted(hourly_stats.keys())}")
     hour_tags: dict[int, tuple[str, int]] = {}
@@ -719,10 +669,10 @@ def build_activity_contribution(date_str: str, existing_props: dict) -> Contribu
     return Contribution(hour_tags=hour_tags, blocks=build_notion_blocks(hourly_stats))
 
 
-def build_sleep_contribution(date_str: str, existing_props: dict) -> Contribution:
+def build_sleep_contribution(date_str: str) -> Contribution:
     summary = fetch_sleep_summary(date_str)
     if not summary:
-        return Contribution.empty()
+        return Contribution()
     hour_tags = {
         hour: (BIO_HOUR_VALUE, PRIORITY_BIO)
         for hour in summary.get("sleeping_hours", [])

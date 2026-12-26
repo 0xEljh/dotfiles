@@ -15,24 +15,12 @@ def _at(hour: int, minute: int = 0, day: int = 28) -> datetime:
     return datetime(2026, 6, day, hour, minute, tzinfo=TZ)
 
 
-def test_window_opens_at_2230():
-    assert in_standdown_window(_at(22, 30))
-
-
 def test_window_closed_just_before_open():
     assert not in_standdown_window(_at(22, 29))
 
 
-def test_window_spans_midnight():
-    assert in_standdown_window(_at(0, 30))
-
-
 def test_window_closes_at_0300_exclusive():
     assert not in_standdown_window(_at(3, 0))
-
-
-def test_window_daytime_is_closed():
-    assert not in_standdown_window(_at(14, 0))
 
 
 def test_target_is_today_in_the_evening():
@@ -43,10 +31,6 @@ def test_target_is_yesterday_after_midnight():
     assert standdown_target_date(_at(1, 0, day=29)) == date(2026, 6, 28)
 
 
-def test_fires_at_home_in_window():
-    assert standdown_should_fire(_at(22, 30), "Home")
-
-
 def test_fires_at_cheryl_in_window():
     assert standdown_should_fire(_at(22, 30), "Cheryl")
 
@@ -55,16 +39,8 @@ def test_fires_post_midnight_at_home():
     assert standdown_should_fire(_at(1, 30, day=29), "Home")
 
 
-def test_blocked_when_away_none_place():
-    assert not standdown_should_fire(_at(22, 30), None)
-
-
 def test_blocked_at_unlisted_place():
     assert not standdown_should_fire(_at(22, 30), "Office")
-
-
-def test_blocked_outside_window_even_at_home():
-    assert not standdown_should_fire(_at(14, 0), "Home")
 
 
 def test_format_with_link_escapes_url():

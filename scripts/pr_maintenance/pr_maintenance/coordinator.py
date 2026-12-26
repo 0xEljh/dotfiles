@@ -392,10 +392,7 @@ class Coordinator:
             attempt = self.attempt(attempt_id)
             spec, result = attempt["spec"], attempt["result"]
             workflow = self.workflow(attempt["pr_id"])
-            if not self.in_scope(workflow["pr"]) or not self.in_scope(spec["pr"]):
-                self._pause_scope(attempt["pr_id"])
-                return None
-            if not self.in_scope(live):
+            if not all(self.in_scope(pr) for pr in (workflow["pr"], spec["pr"], live)):
                 self._pause_scope(attempt["pr_id"])
                 return None
             stage = self.db.execute("SELECT * FROM stages WHERE pr_id=? AND kind=?", (attempt["pr_id"], attempt["stage"])).fetchone()

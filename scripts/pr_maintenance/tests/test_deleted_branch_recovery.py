@@ -1,27 +1,14 @@
-import contextlib
 import copy
 from unittest.mock import patch
 
-from pr_maintenance.common import Blocked, digest
-from pr_maintenance.worker import Worker
-from test_git_ops import Repository, git
-from test_worker import specification
+from pr_maintenance.common import Blocked
+from test_git_ops import git
+from test_worker_recovery import InterruptedRepository
 
 
-class DeletedBranchRecoveryTests(Repository):
+class DeletedBranchRecoveryTests(InterruptedRepository):
     def setUp(self):
         super().setUp()
-        self.config = {"state_dir": str(self.root / "state"), "checkout_root": str(self.root / "checkouts"),
-                       "quiescence_mode": "best_effort", "best_effort_acknowledged": True,
-                       "runner_version": "pinned", "opencode_server": "http://localhost:1234"}
-        self.worker = Worker(self.config)
-        self.addCleanup(self.worker.close)
-        self.spec = specification()
-        self.spec["input_head_sha"] = self.spec["pr"]["head"]["sha"] = self.head
-        self.spec["base_sha"] = self.spec["pr"]["base"]["sha"] = self.base
-        self.attempt = self.spec["attempt_id"]
-        self.worker.submit(self.spec)
-        self.commit = self.candidate()
         git(self.origin, "fetch", str(self.ops.path), self.commit)
         git(self.seed, "checkout", "main")
         git(self.seed, "merge", "--no-ff", "topic", "-m", "merge original PR")
@@ -32,21 +19,10 @@ class DeletedBranchRecoveryTests(Repository):
         git(self.origin, "update-ref", "-d", "refs/heads/topic")
         self.pr = copy.deepcopy(self.spec["pr"])
         self.pr.update(state="closed", merged=True, merge_commit_sha=self.merged)
-        self.worker._update(self.attempt, started=True, state="cancel_requested", quiescent=False,
-                            publication_state="unpublished", candidate_sha=self.commit, session_id="ses_coding")
-        checks = contextlib.ExitStack()
-        self.addCleanup(checks.close)
-        checks.enter_context(patch.object(self.worker, "git", return_value=self.ops))
-        self.github = checks.enter_context(patch.object(self.worker, "_github", side_effect=self.metadata))
-        checks.enter_context(patch.object(self.worker, "checkout", return_value=self.ops.path))
-        checks.enter_context(patch.object(self.worker, "_stopped_unit_evidence", return_value={"unit": self.worker.unit(self.attempt)}))
-        checks.enter_context(patch.object(self.worker.runner, "quiescent", return_value=True))
-        checks.enter_context(patch.object(self.worker.runner, "api", return_value={"data": {
-            "id": "ses_coding", "location": {"directory": str(self.ops.path)},
-            "metadata": {"attempt_id": self.attempt, "spec_hash": digest(self.spec)}}}))
-        self.run = checks.enter_context(patch.object(self.worker.runner, "run"))
-        self.schedule = checks.enter_context(patch.object(self.worker, "_schedule"))
-        self.publish = checks.enter_context(patch.object(self.ops, "publish"))
+        self.github = self.checks.enter_context(patch.object(self.worker, "_github", side_effect=self.metadata))
+        self.run = self.checks.enter_context(patch.object(self.worker.runner, "run"))
+        self.schedule = self.checks.enter_context(patch.object(self.worker, "_schedule"))
+        self.publish = self.checks.enter_context(patch.object(self.ops, "publish"))
 
     def metadata(self, endpoint):
         if endpoint == "repos/EigenformAI/example":

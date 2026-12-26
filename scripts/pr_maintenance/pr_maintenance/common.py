@@ -22,6 +22,12 @@ class PreflightRejected(Blocked):
     """Successful read-only setup found ineligible work, not a failed tool call."""
 
 
+def positive_id(value, field: str) -> int:
+    if isinstance(value, bool) or not str(value).isascii() or not str(value).isdigit() or int(value) <= 0:
+        raise ValueError(f"{field} must be a positive numeric GitHub ID")
+    return int(value)
+
+
 def canonical(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 

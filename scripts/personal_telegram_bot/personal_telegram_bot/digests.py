@@ -88,34 +88,18 @@ STANDDOWN_EVENING_START = time(22, 30)
 STANDDOWN_MORNING_END = time(3, 0)
 
 
-def in_standdown_window(
-    now: datetime,
-    *,
-    evening_start: time = STANDDOWN_EVENING_START,
-    morning_end: time = STANDDOWN_MORNING_END,
-) -> bool:
+def in_standdown_window(now: datetime) -> bool:
     local = now.time()
-    return local >= evening_start or local < morning_end
+    return local >= STANDDOWN_EVENING_START or local < STANDDOWN_MORNING_END
 
 
-def standdown_target_date(
-    now: datetime, *, morning_end: time = STANDDOWN_MORNING_END
-) -> date:
+def standdown_target_date(now: datetime) -> date:
     # A post-midnight homecoming closes out the previous day.
-    return now.date() - timedelta(days=1) if now.time() < morning_end else now.date()
+    return now.date() - timedelta(days=1) if now.time() < STANDDOWN_MORNING_END else now.date()
 
 
-def standdown_should_fire(
-    now: datetime,
-    current_place: str | None,
-    *,
-    allowed_places=ALLOWED_STANDDOWN_PLACES,
-    evening_start: time = STANDDOWN_EVENING_START,
-    morning_end: time = STANDDOWN_MORNING_END,
-) -> bool:
-    return current_place in allowed_places and in_standdown_window(
-        now, evening_start=evening_start, morning_end=morning_end
-    )
+def standdown_should_fire(now: datetime, current_place: str | None) -> bool:
+    return current_place in ALLOWED_STANDDOWN_PLACES and in_standdown_window(now)
 
 
 _standdown_lock = threading.Lock()
