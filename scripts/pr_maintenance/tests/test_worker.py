@@ -338,7 +338,7 @@ class WorkerPublicationTests(Repository):
     def test_delayed_candidate_recording_cannot_overwrite_published_evidence(self):
         helper = Worker(self.config)
         self.addCleanup(helper.close)
-        helper_git = GitOps(self.ops.path, str(self.origin))
+        helper_git = GitOps(self.ops.path, self.ops.remote)
         check_candidate = helper_git.check_candidate
         published = {}
 
