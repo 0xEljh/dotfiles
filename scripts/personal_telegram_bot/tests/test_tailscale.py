@@ -1,5 +1,4 @@
 from argparse import Namespace
-from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -7,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 import personal_telegram_bot.cli as cli
-from personal_telegram_bot.config import Config
+from bot_test_helpers import make_config
 from personal_telegram_bot.formatters import format_tailscale_key_expiry
 from personal_telegram_bot.providers.tailscale import (
     DeviceKeyExpiry,
@@ -18,29 +17,6 @@ from personal_telegram_bot.providers.tailscale import (
 
 TZ = ZoneInfo("Asia/Singapore")
 NOW = datetime(2026, 7, 26, 9, 0, tzinfo=TZ)
-
-
-def _cfg(tmp_path):
-    return Config(
-        telegram_token="tok",
-        default_chat_id=1,
-        allowed_user_ids=frozenset(),
-        notion_token=None,
-        bread_datasource_id=None,
-        tz=TZ,
-        db_path=tmp_path / "state.sqlite3",
-        health_units=[],
-        health_urls=[],
-        aw_data_dir=tmp_path,
-        aw_max_age_hours=26.0,
-        aw_systematic_after_hours=24.0,
-        aw_stale_reminder_hours=12,
-        life_db_path=tmp_path / "life.sqlite3",
-        life_ingest_token=None,
-        life_ingest_bind="127.0.0.1",
-        life_ingest_port=8830,
-        tailscale_key_expiry_warning_days=14,
-    )
 
 
 def test_parse_status_reads_self_and_peers_and_ignores_missing_expiry():
@@ -149,7 +125,7 @@ def test_large_expiry_list_keeps_action_and_full_console_route():
 
 
 def test_send_tailscale_keys_sends_once_per_day(tmp_path, monkeypatch):
-    cfg = _cfg(tmp_path)
+    cfg = make_config(tmp_path)
     devices = [DeviceKeyExpiry("peer", "contents-may-differ", NOW - timedelta(days=1), True)]
     sent = []
     monkeypatch.setattr(
@@ -165,7 +141,7 @@ def test_send_tailscale_keys_sends_once_per_day(tmp_path, monkeypatch):
 
 
 def test_send_tailscale_keys_force_bypasses_daily_dedupe(tmp_path, monkeypatch):
-    cfg = _cfg(tmp_path)
+    cfg = make_config(tmp_path)
     devices = [DeviceKeyExpiry("peer", "contents-may-differ", NOW - timedelta(days=1), True)]
     sent = []
     monkeypatch.setattr(
@@ -180,7 +156,7 @@ def test_send_tailscale_keys_force_bypasses_daily_dedupe(tmp_path, monkeypatch):
 
 
 def test_send_tailscale_keys_is_silent_when_no_key_is_near_expiry(tmp_path, monkeypatch):
-    cfg = replace(_cfg(tmp_path), tailscale_key_expiry_warning_days=7)
+    cfg = make_config(tmp_path, tailscale_key_expiry_warning_days=7)
     devices = [DeviceKeyExpiry("peer", "healthy", NOW + timedelta(days=8), False)]
     sent = []
     monkeypatch.setattr(
@@ -195,7 +171,7 @@ def test_send_tailscale_keys_is_silent_when_no_key_is_near_expiry(tmp_path, monk
 
 
 def test_tailscale_dry_run_does_not_record_delivery(tmp_path, monkeypatch, capsys):
-    cfg = _cfg(tmp_path)
+    cfg = make_config(tmp_path)
     devices = [DeviceKeyExpiry("peer", "expiring", NOW + timedelta(days=2), False)]
     monkeypatch.setattr(
         "personal_telegram_bot.providers.tailscale.load_status", lambda: devices

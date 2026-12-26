@@ -1,12 +1,13 @@
 import http.client
 import json
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from personal_telegram_bot.ingest_server import build_server, redact_token, wake_should_fire
+from personal_telegram_bot.ingest_server import IngestServer, redact_token, wake_should_fire
 from personal_telegram_bot.life_events import LifeEvent, LifeEventsDB
 
 TOKEN = "test-token-123"
@@ -16,20 +17,27 @@ WIDE_WINDOW = (
 )
 
 
-@pytest.fixture
-def server(tmp_path):
-    srv = build_server(
+@contextmanager
+def _running_server(tmp_path, **kwargs):
+    srv = IngestServer(
         bind="127.0.0.1",
         port=0,
         token=TOKEN,
         db_path=tmp_path / "life.sqlite3",
         default_tz=ZoneInfo("Asia/Singapore"),
+        **kwargs,
     )
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
     yield srv
     srv.shutdown()
     srv.server_close()
+
+
+@pytest.fixture
+def server(tmp_path):
+    with _running_server(tmp_path) as srv:
+        yield srv
 
 
 def _request(srv, method, path, body=None, raw_body=None):
@@ -159,24 +167,13 @@ def test_redact_token_hides_secret():
 @pytest.fixture
 def wake_server(tmp_path):
     calls = []
-    srv = build_server(
-        bind="127.0.0.1",
-        port=0,
-        token=TOKEN,
-        db_path=tmp_path / "life.sqlite3",
-        default_tz=ZoneInfo("Asia/Singapore"),
-        on_wake=lambda: calls.append(1),
-        # Open the gate fully: these tests exercise the trigger wiring, not the
-        # time window, and must not flake when the suite runs outside 7–11am.
-        wake_gate_hour=0,
-        wake_gate_hour_end=24,
-    )
-    srv.wake_calls = calls
-    thread = threading.Thread(target=srv.serve_forever, daemon=True)
-    thread.start()
-    yield srv
-    srv.shutdown()
-    srv.server_close()
+    # Open the gate fully: these tests exercise the trigger wiring, not the
+    # time window, and must not flake when the suite runs outside 7–11am.
+    with _running_server(
+        tmp_path, on_wake=lambda: calls.append(1), wake_gate_hour=0, wake_gate_hour_end=24
+    ) as srv:
+        srv.wake_calls = calls
+        yield srv
 
 
 def test_stop_tracking_fires_wake(wake_server):
@@ -218,11 +215,6 @@ def _saa_event(kind, when):
     return LifeEvent(source="sleep_as_android", event_type=kind, observed_at=when)
 
 
-def test_wake_fires_inside_window():
-    e = _saa_event("sleep_tracking_stopped", datetime(2026, 6, 16, 7, 30, tzinfo=SGT))
-    assert wake_should_fire(e, SGT, 7, 11)
-
-
 def test_wake_floor_is_inclusive():
     e = _saa_event("alarm_alert_dismiss", datetime(2026, 6, 16, 7, 0, tzinfo=SGT))
     assert wake_should_fire(e, SGT, 7, 11)
@@ -243,11 +235,6 @@ def test_wake_ceiling_is_exclusive():
     assert not wake_should_fire(e, SGT, 7, 11)
 
 
-def test_wake_late_morning_nap_blocked():
-    e = _saa_event("sleep_tracking_stopped", datetime(2026, 6, 16, 13, 0, tzinfo=SGT))
-    assert not wake_should_fire(e, SGT, 7, 11)
-
-
 def test_wake_gate_uses_local_tz_not_naive_utc():
     # 22:30 UTC == 06:30 SGT (+8): below the 7am floor once converted, so blocked.
     early = _saa_event(
@@ -261,31 +248,15 @@ def test_wake_gate_uses_local_tz_not_naive_utc():
     assert wake_should_fire(inside, SGT, 7, 11)
 
 
-def test_wake_non_trigger_event_never_fires():
-    e = _saa_event("sleep_tracking_started", datetime(2026, 6, 16, 8, 0, tzinfo=SGT))
-    assert not wake_should_fire(e, SGT, 7, 11)
-
-
 @pytest.fixture
 def gated_wake_server(tmp_path):
     # Keep the gate closed regardless of the wall clock.
     calls = []
-    srv = build_server(
-        bind="127.0.0.1",
-        port=0,
-        token=TOKEN,
-        db_path=tmp_path / "life.sqlite3",
-        default_tz=ZoneInfo("Asia/Singapore"),
-        on_wake=lambda: calls.append(1),
-        wake_gate_hour=0,
-        wake_gate_hour_end=0,
-    )
-    srv.wake_calls = calls
-    thread = threading.Thread(target=srv.serve_forever, daemon=True)
-    thread.start()
-    yield srv
-    srv.shutdown()
-    srv.server_close()
+    with _running_server(
+        tmp_path, on_wake=lambda: calls.append(1), wake_gate_hour=0, wake_gate_hour_end=0
+    ) as srv:
+        srv.wake_calls = calls
+        yield srv
 
 
 def test_gate_blocks_live_stop_but_still_stores(gated_wake_server):

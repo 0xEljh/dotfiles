@@ -1,9 +1,8 @@
-from dataclasses import replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import personal_telegram_bot.digests as digests
-from personal_telegram_bot.config import Config
+from bot_test_helpers import capture_sends, make_config
 from personal_telegram_bot.formatters import format_papers
 from personal_telegram_bot.providers import paper_inbox
 
@@ -12,38 +11,13 @@ NOW = datetime(2026, 7, 4, 9, 0, tzinfo=TZ)  # ISO week 2026-W27
 NEXT_WEEK = NOW + timedelta(days=7)
 
 
-def _cfg(tmp_path):
-    return Config(
-        telegram_token="tok",
-        default_chat_id=1,
-        allowed_user_ids=frozenset(),
-        notion_token="ntn",
-        bread_datasource_id="ds",
-        tz=TZ,
-        db_path=tmp_path / "state.sqlite3",
-        health_units=[],
-        health_urls=[],
-        aw_data_dir=tmp_path,
-        aw_max_age_hours=26.0,
-        aw_systematic_after_hours=24.0,
-        aw_stale_reminder_hours=12,
-        life_db_path=tmp_path / "life.sqlite3",
-        life_ingest_token=None,
-        life_ingest_bind="127.0.0.1",
-        life_ingest_port=8830,
-        paper_inbox_datasource_id="papers-ds",
-        paper_inbox_url="https://notion.so/paper-inbox",
-    )
-
-
-def _capture_sends(monkeypatch):
-    sent = []
-    monkeypatch.setattr(
-        digests,
-        "send_message",
-        lambda token, chat, text, parse_mode=None: sent.append(text) or 99,
-    )
-    return sent
+def _cfg(tmp_path, **overrides):
+    settings = {
+        "notion_token": "ntn",
+        "paper_inbox_datasource_id": "papers-ds",
+        "paper_inbox_url": "https://notion.so/paper-inbox",
+    }
+    return make_config(tmp_path, **(settings | overrides))
 
 
 def _stub_pending(monkeypatch, titles):
@@ -56,7 +30,7 @@ def _fail_fetch(*a, **k):
 
 def test_sends_once_then_dedupes_within_iso_week(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path)
-    sent = _capture_sends(monkeypatch)
+    sent = capture_sends(monkeypatch)
     _stub_pending(monkeypatch, ["Attention Is All You Need", "Mamba"])
 
     first = digests.deliver_papers_digest(cfg, trigger="timer", now=NOW)
@@ -74,7 +48,7 @@ def test_sends_once_then_dedupes_within_iso_week(tmp_path, monkeypatch):
 
 def test_dry_run_prints_but_does_not_send_or_record(tmp_path, monkeypatch, capsys):
     cfg = _cfg(tmp_path)
-    sent = _capture_sends(monkeypatch)
+    sent = capture_sends(monkeypatch)
     _stub_pending(monkeypatch, ["Mamba"])
 
     assert digests.deliver_papers_digest(cfg, trigger="timer", dry_run=True, now=NOW) is True
@@ -85,8 +59,8 @@ def test_dry_run_prints_but_does_not_send_or_record(tmp_path, monkeypatch, capsy
 
 
 def test_missing_datasource_returns_false_without_sending(tmp_path, monkeypatch, capsys):
-    cfg = replace(_cfg(tmp_path), paper_inbox_datasource_id=None)
-    sent = _capture_sends(monkeypatch)
+    cfg = _cfg(tmp_path, paper_inbox_datasource_id=None)
+    sent = capture_sends(monkeypatch)
     monkeypatch.setattr(paper_inbox, "fetch_pending", _fail_fetch)
 
     assert digests.deliver_papers_digest(cfg, trigger="timer", now=NOW) is False
@@ -95,8 +69,8 @@ def test_missing_datasource_returns_false_without_sending(tmp_path, monkeypatch,
 
 
 def test_missing_notion_token_returns_false_without_sending(tmp_path, monkeypatch):
-    cfg = replace(_cfg(tmp_path), notion_token=None)
-    sent = _capture_sends(monkeypatch)
+    cfg = _cfg(tmp_path, notion_token=None)
+    sent = capture_sends(monkeypatch)
     monkeypatch.setattr(paper_inbox, "fetch_pending", _fail_fetch)
 
     assert digests.deliver_papers_digest(cfg, trigger="timer", now=NOW) is False
@@ -105,7 +79,7 @@ def test_missing_notion_token_returns_false_without_sending(tmp_path, monkeypatc
 
 def test_zero_pending_sends_clear_one_liner(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path)
-    sent = _capture_sends(monkeypatch)
+    sent = capture_sends(monkeypatch)
     _stub_pending(monkeypatch, [])
 
     assert digests.deliver_papers_digest(cfg, trigger="timer", now=NOW) is True

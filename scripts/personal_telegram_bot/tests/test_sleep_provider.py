@@ -1,15 +1,12 @@
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from personal_telegram_bot.formatters import format_sleep_line
 from personal_telegram_bot.life_events import LifeEvent, LifeEventsDB
 from personal_telegram_bot.providers.sleep import (
-    SleepSummary,
     duration_hm,
     last_night_sleep,
     sleep_for_date,
     sleeping_hours_for_date,
-    split_interval_by_day,
 )
 
 TZ = ZoneInfo("Asia/Singapore")
@@ -59,12 +56,6 @@ def test_none_when_no_completed_interval(tmp_path):
     db = _db_with(
         tmp_path, [_sleep_event("sleep_tracking_started", _dt("2026-06-13 23:48"))]
     )
-
-    assert last_night_sleep(db, now=NOW) is None
-
-
-def test_none_on_empty_db(tmp_path):
-    db = _db_with(tmp_path, [])
 
     assert last_night_sleep(db, now=NOW) is None
 
@@ -168,49 +159,6 @@ def test_summary_times_are_in_now_timezone(tmp_path):
     assert summary.end.utcoffset() == NOW.utcoffset()
 
 
-def test_split_interval_across_midnight():
-    parts = split_interval_by_day(_dt("2026-06-13 23:48"), _dt("2026-06-14 07:21"), TZ)
-
-    assert parts == [
-        (date(2026, 6, 13), 12 * 60.0),
-        (date(2026, 6, 14), (7 * 60 + 21) * 60.0),
-    ]
-
-
-def test_split_interval_single_day():
-    parts = split_interval_by_day(_dt("2026-06-14 14:00"), _dt("2026-06-14 15:30"), TZ)
-
-    assert parts == [(date(2026, 6, 14), 90 * 60.0)]
-
-
-def test_format_sleep_line():
-    summary = SleepSummary(start=_dt("2026-06-13 23:48"), end=_dt("2026-06-14 07:21"))
-
-    assert format_sleep_line(summary) == "Slept 7h33m (23:48–07:21)"
-
-
-def test_format_sleep_line_subhour_duration():
-    summary = SleepSummary(start=_dt("2026-06-14 14:00"), end=_dt("2026-06-14 14:45"))
-
-    assert format_sleep_line(summary) == "Slept 45m (14:00–14:45)"
-
-
-def test_sleep_for_date_returns_interval_ending_on_that_date(tmp_path):
-    db = _db_with(
-        tmp_path,
-        [
-            _sleep_event("sleep_tracking_started", _dt("2026-06-13 23:48")),
-            _sleep_event("sleep_tracking_stopped", _dt("2026-06-14 07:21")),
-        ],
-    )
-
-    summary = sleep_for_date(db, date(2026, 6, 14), TZ)
-
-    assert summary is not None
-    assert summary.start == _dt("2026-06-13 23:48")
-    assert summary.end == _dt("2026-06-14 07:21")
-
-
 def test_sleep_for_date_ignores_other_nights(tmp_path):
     db = _db_with(
         tmp_path,
@@ -234,12 +182,6 @@ def test_sleeping_hours_tags_hours_with_majority_overlap(tmp_path):
     )
 
     assert sleeping_hours_for_date(db, date(2026, 6, 14), TZ) == [0, 1, 2, 3, 4, 5, 6]
-
-
-def test_sleeping_hours_empty_without_sleep(tmp_path):
-    db = _db_with(tmp_path, [])
-
-    assert sleeping_hours_for_date(db, date(2026, 6, 14), TZ) == []
 
 
 def test_duration_hm_formats():

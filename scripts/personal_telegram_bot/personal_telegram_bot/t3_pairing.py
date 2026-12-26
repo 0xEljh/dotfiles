@@ -71,8 +71,7 @@ SELECT
     client_device_type,
     client_os,
     client_browser,
-    issued_at,
-    revoked_at
+    issued_at
 FROM auth_sessions
 ORDER BY issued_at
 """

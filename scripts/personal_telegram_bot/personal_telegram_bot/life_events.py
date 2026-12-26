@@ -237,11 +237,5 @@ class LifeEventsDB:
             for row in rows
         ]
 
-    def last_event_at(self) -> datetime | None:
-        row = self.conn.execute(
-            "SELECT MAX(observed_at) AS latest FROM life_events"
-        ).fetchone()
-        return datetime.fromisoformat(row["latest"]) if row and row["latest"] else None
-
     def close(self) -> None:
         self.conn.close()

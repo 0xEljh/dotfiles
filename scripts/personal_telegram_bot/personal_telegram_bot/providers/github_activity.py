@@ -17,16 +17,12 @@ def _is_bot(value: str | None) -> bool:
     return value.endswith("[bot]") or value in {"dependabot", "dependabot[bot]"}
 
 
-def _parse_time(raw: str) -> datetime:
-    return datetime.fromisoformat(raw.replace("Z", "+00:00"))
-
-
 def _normalize_event(event: dict) -> EvidenceItem | None:
     event_id = str(event.get("id") or "")
     event_type = event.get("type")
     repo = str((event.get("repo") or {}).get("name") or "unknown repository")
     payload = event.get("payload") or {}
-    occurred_at = _parse_time(str(event.get("created_at")))
+    occurred_at = datetime.fromisoformat(str(event.get("created_at")))
     title = None
     detail = None
     kind = "repository_activity"
@@ -123,7 +119,7 @@ def fetch_github_evidence(
                 if not event_id or event_id in seen or _is_bot((event.get("actor") or {}).get("login")):
                     continue
                 seen.add(event_id)
-                occurred_at = _parse_time(str(event.get("created_at")))
+                occurred_at = datetime.fromisoformat(str(event.get("created_at")))
                 if occurred_at < overlap_start:
                     continue
                 local = occurred_at.astimezone(tz)

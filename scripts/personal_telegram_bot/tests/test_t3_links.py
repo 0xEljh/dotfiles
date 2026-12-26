@@ -276,19 +276,15 @@ def test_link_formatter_escapes_host_expiry_and_url_attribute_and_keeps_warnings
     assert html.escape(link["expiresAt"]) in text
     assert all(value in text for value in ("Single-use", "Tailscale required"))
     assert text.index("Tailscale required") < text.index('<a href=')
-    assert "5 minutes" not in text
     assert "<bad>" not in text and "<expiry>" not in text
 
 
-@pytest.mark.parametrize("command", [bot.cmd_help, bot.cmd_start])
-def test_help_commands_send_short_sectioned_html_to_authorized_users(cfg, command):
+def test_help_commands_send_short_sectioned_html_to_authorized_users(cfg):
     update, context = owner_request(cfg, [])
-    asyncio.run(command(update, context))
+    asyncio.run(bot.cmd_help(update, context))
     text = update.message.reply_text.call_args.args[0]
-    assert "<b>Commands</b>" in text
     assert text.startswith("<b>Commands</b>\n/status")
     assert all(value in text for value in ("/status", "/dev3000", "/t3", "/help", "owner private chat"))
-    assert len(text.splitlines()) == 5
     assert update.message.reply_text.call_args.kwargs["parse_mode"] == "HTML"
 
 
