@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from typing import Callable
 
 # Observed work takes precedence over inferred sleep.
 PRIORITY_WORK = 20
@@ -14,10 +14,6 @@ class Contribution:
     hour_tags: dict[int, tuple[str, int]] = field(default_factory=dict)
     number_props: dict[str, float] = field(default_factory=dict)
     blocks: list = field(default_factory=list)
-
-    @classmethod
-    def empty(cls) -> "Contribution":
-        return cls()
 
 
 def _hour_prop(hour: int) -> str:
@@ -45,22 +41,18 @@ def merge_hour_tags(
 def write_day_page(
     notion,
     date_str: str,
-    contributors: list[Callable[[str, dict], Optional[Contribution]]],
+    contributors: list[Callable[[str], Contribution]],
     *,
     ensure_page: Callable[[object, str], str],
     replace_blocks: Callable[[object, str, list], None],
-    retrieve_props: Optional[Callable[[object, str], dict]] = None,
 ) -> str:
     page_id = ensure_page(notion, date_str)
 
-    if retrieve_props is not None:
-        existing_props = retrieve_props(notion, page_id)
-    else:
-        try:
-            existing_props = notion.pages.retrieve(page_id=page_id).get("properties", {})
-        except Exception as exc:
-            print(f"[day-page] could not retrieve properties for {date_str}: {exc}")
-            existing_props = {}
+    try:
+        existing_props = notion.pages.retrieve(page_id=page_id).get("properties", {})
+    except Exception as exc:
+        print(f"[day-page] could not retrieve properties for {date_str}: {exc}")
+        existing_props = {}
 
     select_updates: dict = {}
     chosen: dict = {}
@@ -70,14 +62,12 @@ def write_day_page(
     for contribute in contributors:
         name = getattr(contribute, "__name__", repr(contribute))
         try:
-            contribution = contribute(date_str, existing_props)
+            contribution = contribute(date_str)
         except Exception as exc:
             print(
                 f"[day-page] contributor {name} failed for {date_str}: "
                 f"{type(exc).__name__}: {exc}"
             )
-            continue
-        if contribution is None:
             continue
         merge_hour_tags(select_updates, chosen, contribution.hour_tags, existing_props)
         number_props.update(contribution.number_props)

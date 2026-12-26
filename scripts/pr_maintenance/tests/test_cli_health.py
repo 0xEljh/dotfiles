@@ -28,8 +28,8 @@ def ledger(tmp_path):
         "execution_enabled": True,
         "rollout_acknowledged": True,
         "allow_repositories": ["EigenformAI/test"],
-        "models": {stage: "provider/model" for stage in (*STAGES, "review")},
-        "agents": {stage: stage for stage in (*STAGES, "review")},
+        "models": {stage: "provider/model" for stage in STAGES},
+        "agents": {stage: stage for stage in STAGES},
         "report_command": ["not-used"],
     }))
     config = load(config_path)

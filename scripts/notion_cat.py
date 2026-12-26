@@ -53,8 +53,6 @@ IMAGE_MIME_TYPES = {
 }
 HTML_MIME_TYPES = {".html": "text/html", ".htm": "text/html"}
 
-INLINE_CHILDREN_REQUIRED_TYPES = frozenset({"column", "column_list", "table", "tab"})
-
 DEFAULT_TYPE_OUTPUT = "Output Log"
 DEFAULT_TYPE_DOC = "Design Document"
 DEFAULT_LANGUAGE = "plain text"
@@ -313,12 +311,6 @@ def _ast_inline_to_rich_text(children: list[dict]) -> list[dict]:
     return split_items
 
 
-def _merge_annotations(base: dict, override: dict) -> dict:
-    merged = dict(base)
-    merged.update(override)
-    return merged
-
-
 def _inline_leaf(token: dict, annotations: dict) -> list[dict]:
     raw = token.get("raw", token.get("text", ""))
     if not raw:
@@ -334,19 +326,19 @@ def _inline_recurse(token: dict, annotations: dict) -> list[dict]:
 
 
 def _handle_inline_codespan(token: dict, ann: dict) -> list[dict]:
-    return _inline_leaf(token, _merge_annotations(ann, {"code": True}))
+    return _inline_leaf(token, {**ann, "code": True})
 
 
 def _handle_inline_strong(token: dict, ann: dict) -> list[dict]:
-    return _inline_recurse(token, _merge_annotations(ann, {"bold": True}))
+    return _inline_recurse(token, {**ann, "bold": True})
 
 
 def _handle_inline_emphasis(token: dict, ann: dict) -> list[dict]:
-    return _inline_recurse(token, _merge_annotations(ann, {"italic": True}))
+    return _inline_recurse(token, {**ann, "italic": True})
 
 
 def _handle_inline_strikethrough(token: dict, ann: dict) -> list[dict]:
-    return _inline_recurse(token, _merge_annotations(ann, {"strikethrough": True}))
+    return _inline_recurse(token, {**ann, "strikethrough": True})
 
 
 def _handle_inline_link(token: dict, ann: dict) -> list[dict]:
@@ -390,11 +382,6 @@ def _plain_inline_text(tokens: list[dict]) -> str:
     return "".join(parts)
 
 
-def _handle_inline_html(token: dict, _ann: dict) -> list[dict]:
-    raw = token.get("raw", token.get("text", ""))
-    return [_notion_rich_text(raw)] if raw else []
-
-
 _INLINE_HANDLERS = {
     "text": _inline_leaf,
     "codespan": _handle_inline_codespan,
@@ -405,7 +392,7 @@ _INLINE_HANDLERS = {
     "softbreak": _handle_inline_break,
     "linebreak": _handle_inline_break,
     "image": _handle_inline_image,
-    "inline_html": _handle_inline_html,
+    "inline_html": lambda token, _ann: _inline_leaf(token, {}),
 }
 
 
@@ -515,12 +502,7 @@ def _handle_block_code(token: dict) -> list[dict]:
     code = token.get("raw", token.get("text", ""))
     info = token.get("attrs", {}).get("info", "") or ""
     lang = info.split()[0] if info else ""
-    notion_lang = normalize_notion_language(lang)
-    rt = chunk_rich_text(code)
-    return [
-        _make_block("code", rt[i : i + MAX_RICH_TEXT_ITEMS], language=notion_lang)
-        for i in range(0, len(rt), MAX_RICH_TEXT_ITEMS)
-    ]
+    return build_code_blocks(code, lang)
 
 
 def _handle_block_quote(token: dict) -> list[dict]:
@@ -556,13 +538,6 @@ def _handle_block_blank_line(_token: dict) -> list[dict]:
     return []
 
 
-def _handle_block_html(token: dict) -> list[dict]:
-    raw = token.get("raw", token.get("text", ""))
-    if raw:
-        return [_make_block("paragraph", [_notion_rich_text(raw)])]
-    return []
-
-
 _BLOCK_HANDLERS = {
     "planned_asset": lambda token: [token["block"]],
     "paragraph": _handle_block_paragraph,
@@ -573,7 +548,6 @@ _BLOCK_HANDLERS = {
     "thematic_break": _handle_block_thematic_break,
     "table": _table_to_block,
     "blank_line": _handle_block_blank_line,
-    "block_html": _handle_block_html,
     "block_text": _handle_block_paragraph,
 }
 

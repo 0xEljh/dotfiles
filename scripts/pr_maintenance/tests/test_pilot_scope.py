@@ -6,15 +6,7 @@ import pytest
 from pr_maintenance.common import Blocked
 from pr_maintenance.config import load
 from pr_maintenance.github import GitHub
-
-
-def pilot_config(**changes):
-    return {
-        "github_auth": "gh", "personal_auth_acknowledged": True,
-        "organization_wide": False, "organization_id": 97932676, "author_id": 34589654,
-        "allow_repositories": ["EigenformAI/test"], "allow_repository_ids": [77],
-        "allow_pr_ids": [100], "execution_enabled": False,
-    } | changes
+from test_github import personal_config as pilot_config
 
 
 def test_default_app_config_stays_unscoped_without_personal_risk_ack(tmp_path):

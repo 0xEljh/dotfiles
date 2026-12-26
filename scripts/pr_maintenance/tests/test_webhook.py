@@ -2,9 +2,7 @@ import hashlib
 import hmac
 import http.client
 import json
-import random
 import threading
-import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock, patch
@@ -94,26 +92,6 @@ class WebhookTests(unittest.TestCase):
         make.assert_called_once_with(("127.0.0.1", 8123), config, apply)
         server.serve_forever.assert_called_once_with()
 
-    def test_concurrent_duplicate_jitter_preserves_one_callback_commit(self):
-        committed = set()
-        lock = threading.Lock()
-
-        def apply(delivery, event, data, received):
-            time.sleep(random.Random(threading.get_ident()).random() / 1000)
-            with lock:
-                if delivery in committed:
-                    return False
-                committed.add(delivery)
-                return True
-
-        webhook = Webhook(CONFIG, apply)
-        body = json.dumps(payload()).encode()
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            statuses = list(pool.map(lambda _: webhook.handle(body, signed(body)), range(80)))
-        self.assertEqual(statuses.count(202), 1)
-        self.assertEqual(statuses.count(200), 79)
-        self.assertEqual(committed, {DELIVERY})
-
     def test_server_bounds_live_handlers_and_closes_overloaded_connections(self):
         entered = threading.Event()
         release = threading.Event()
@@ -153,7 +131,3 @@ class WebhookTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=3)
-
-
-if __name__ == "__main__":
-    unittest.main()

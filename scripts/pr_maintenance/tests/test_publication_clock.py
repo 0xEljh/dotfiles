@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pr_maintenance.common import Blocked
+from pr_maintenance.common import Blocked, STAGES
 from pr_maintenance.coordinator import Coordinator
 from pr_maintenance.health import snapshot
 from pr_maintenance.service import Service
@@ -16,10 +16,9 @@ from test_service import Outbox
 def handshake(tmp_path, monkeypatch):
     clock = {"worker": 2000.0, "coordinator": 2004.0, "delivery_delay": 0}
     monkeypatch.setattr("pr_maintenance.worker.time", SimpleNamespace(time=lambda: clock["worker"]))
-    stages = ("deep_modules", "cleanup", "feedback", "conflicts", "review")
     c = Coordinator(tmp_path / "coordinator.sqlite", {
-        "execution_enabled": True, "models": {stage: "provider/model" for stage in stages},
-        "agents": {stage: "build" for stage in stages},
+        "execution_enabled": True, "models": {stage: "provider/model" for stage in STAGES},
+        "agents": {stage: "build" for stage in STAGES},
     },
                     now=lambda: clock["coordinator"])
     worker = Worker({"state_dir": str(tmp_path / "worker"), "execution_enabled": False})

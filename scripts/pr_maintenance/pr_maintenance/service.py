@@ -414,15 +414,8 @@ class Service:
             self.reports()
             c.db.execute("INSERT OR REPLACE INTO meta VALUES ('last_tick',?)", (str(at),))
             return
-        if not c.meta("baseline_complete"):
-            self.reports()
-            c.db.execute("INSERT OR REPLACE INTO meta VALUES ('last_tick',?)", (str(at),))
-            return
-        if not c.config.get("execution_enabled"):
-            self.reports()
-            c.db.execute("INSERT OR REPLACE INTO meta VALUES ('last_tick',?)", (str(at),))
-            return
-        if float(c.meta("worker_retry_at", "0")) > at:
+        if (not c.meta("baseline_complete") or not c.config.get("execution_enabled")
+                or float(c.meta("worker_retry_at", "0")) > at):
             self.reports()
             c.db.execute("INSERT OR REPLACE INTO meta VALUES ('last_tick',?)", (str(at),))
             return

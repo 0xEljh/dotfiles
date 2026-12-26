@@ -53,7 +53,7 @@ class SSHWorker:
                                          exception_type=type(error).__name__, stdout=getattr(error, "stdout", None),
                                          stderr=getattr(error, "stderr", None))
             raise WorkerOffline(f"{category}; existing attempt retained; {reference}") from None
-        details = {"returncode": result.returncode, "stdout": result.stdout, "stderr": getattr(result, "stderr", None)}
+        details = {"returncode": result.returncode, "stdout": result.stdout, "stderr": result.stderr}
         # Exit 1 is the worker's structured application-error contract. Other
         # exits, especially SSH's 255, never establish a worker acknowledgement.
         if result.returncode not in {0, 1}:

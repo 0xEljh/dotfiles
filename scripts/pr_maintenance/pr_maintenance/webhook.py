@@ -5,7 +5,6 @@ import hmac
 import json
 import os
 import re
-import socket
 import threading
 import time
 import uuid
@@ -13,11 +12,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from socketserver import ThreadingMixIn
 
-
-def _id(value, field: str) -> int:
-    if isinstance(value, bool) or not str(value).isascii() or not str(value).isdigit() or int(value) <= 0:
-        raise ValueError(f"{field} must be a positive numeric GitHub ID")
-    return int(value)
+from .common import positive_id
 
 
 class Webhook:
@@ -29,8 +24,8 @@ class Webhook:
     """
 
     def __init__(self, config: dict, apply, *, clock=None):
-        self.installation_id = _id(config.get("github_installation_id") or os.environ.get("GITHUB_INSTALLATION_ID"), "github_installation_id")
-        self.organization_id = _id(config.get("organization_id", 97932676), "organization_id")
+        self.installation_id = positive_id(config.get("github_installation_id") or os.environ.get("GITHUB_INSTALLATION_ID"), "github_installation_id")
+        self.organization_id = positive_id(config.get("organization_id", 97932676), "organization_id")
         secret = config.get("github_webhook_secret")
         if secret is None:
             filename = config.get("github_webhook_secret_file") or os.environ.get("GITHUB_WEBHOOK_SECRET_FILE")
@@ -181,7 +176,7 @@ def handler_class(config: dict, apply):
                 return
             try:
                 body = self.rfile.read(length)
-            except (OSError, socket.timeout):
+            except OSError:
                 self._reply(408)
                 return
             if len(body) != length:

@@ -25,7 +25,7 @@ def test_untrusted_inputs_never_enter_remote_command(tmp_path, monkeypatch):
     config = settings(tmp_path)
     worker = SSHWorker(config)
     title = "'; touch /home/elijah/UNSAFE; $(whoami)"
-    with patch("pr_maintenance.transport.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout='{"state":"accepted"}')) as run:
+    with patch("pr_maintenance.transport.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout='{"state":"accepted"}', stderr="")) as run:
         worker.submit({"attempt_id": "stable-id", "pr": {"title": title}})
     argv = run.call_args.args[0]
     assert argv[-1] == "/fixed/pr-worker --config /fixed/worker.json transport"

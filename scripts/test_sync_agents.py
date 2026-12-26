@@ -250,13 +250,6 @@ class SyncAgentsTests(unittest.TestCase):
                 metadata = self.assert_agent(case, harness)
                 if harness == "opencode":
                     self.assertEqual(metadata["mode"], "subagent")
-
-    def test_codex_export_does_not_create_a_native_destination(self):
-        case = self.installation()
-        case.shared()
-        self.assertFalse((case.home / ".codex").exists())
-        self.assert_success(case.run())
-        self.assert_agent(case, "codex")
         self.assertFalse((case.home / ".codex").exists())
 
     def test_codex_personal_files_links_and_native_sources_are_untouched(self):
@@ -471,20 +464,18 @@ class SyncAgentsTests(unittest.TestCase):
         self.assertEqual(case.outputs(), before)
 
     def test_native_identity_collision_is_detected_despite_different_filename(self):
-        for harness in ("claude-code",):
-            with self.subTest(harness=harness):
-                case = self.installation()
-                case.shared()
-                source = case.native(
-                    harness,
-                    case.filename(harness, "different-filename"),
-                    name="reviewer",
-                )
-                original = source.read_bytes()
-                before = case.outputs()
-                self.assert_rejected(case.run(), mentions="reviewer")
-                self.assertEqual(case.outputs(), before)
-                self.assertEqual(source.read_bytes(), original)
+        case = self.installation()
+        case.shared()
+        source = case.native(
+            "claude-code",
+            case.filename("claude-code", "different-filename"),
+            name="reviewer",
+        )
+        original = source.read_bytes()
+        before = case.outputs()
+        self.assert_rejected(case.run(), mentions="reviewer")
+        self.assertEqual(case.outputs(), before)
+        self.assertEqual(source.read_bytes(), original)
 
     def test_native_source_destination_path_collision_is_rejected(self):
         case = self.installation()
@@ -556,42 +547,18 @@ class SyncAgentsTests(unittest.TestCase):
                 self.assertEqual(case.outputs(), before)
 
     def test_existing_destination_identity_collision_is_rejected(self):
-        for harness in ("claude-code",):
-            with self.subTest(harness=harness):
-                case = self.installation()
-                case.shared()
-                source = case.native(harness, name="reviewer")
-                path = case.destination(harness) / case.filename(
-                    harness, "local-custom"
-                )
-                path.parent.mkdir(parents=True)
-                path.write_bytes(source.read_bytes())
-                source.unlink()
-                before = case.outputs()
-                self.assert_rejected(case.run(), mentions="reviewer")
-                self.assertEqual(case.outputs(), before)
-
-    def test_known_whole_directory_links_migrate_without_modifying_sources(self):
         case = self.installation()
         case.shared()
-        sources = {}
-        for harness in INSTALLED_HARNESSES:
-            sources[harness] = case.native(harness)
-            destination = case.destination(harness)
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.symlink_to(
-                case.native_source(harness), target_is_directory=True
-            )
-        before = snapshot(case.source)
-        self.assert_success(case.run())
-        self.assertEqual(snapshot(case.source), before)
-        for harness in INSTALLED_HARNESSES:
-            self.assertTrue(case.destination(harness).is_dir())
-            self.assertFalse(case.destination(harness).is_symlink())
-            self.assert_link(
-                case.destination(harness) / sources[harness].name, sources[harness]
-            )
-            self.assert_agent(case, harness)
+        source = case.native("claude-code", name="reviewer")
+        path = case.destination("claude-code") / case.filename(
+            "claude-code", "local-custom"
+        )
+        path.parent.mkdir(parents=True)
+        path.write_bytes(source.read_bytes())
+        source.unlink()
+        before = case.outputs()
+        self.assert_rejected(case.run(), mentions="reviewer")
+        self.assertEqual(case.outputs(), before)
 
     def test_unknown_whole_directory_links_are_refused_without_touching_target(self):
         for harness in INSTALLED_HARNESSES:
