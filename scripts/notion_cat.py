@@ -1,6 +1,7 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
+#     "httpx>=0.28",
 #     "mistune>=3.0",
 #     "notion-client==3.1.0",
 #     "python-dotenv",
@@ -10,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import platform
@@ -17,7 +19,6 @@ import re
 import socket
 import stat
 import sys
-import time
 import unicodedata
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -34,6 +35,8 @@ from notion_client import Client, RetryOptions
 MAX_RICH_TEXT_LEN = 1999
 MAX_RICH_TEXT_ITEMS = 100
 MAX_CHILDREN_PER_REQUEST = 100
+MAX_BLOCKS_PER_REQUEST = 1000
+MAX_REQUEST_BYTES = 500_000
 MAX_SINGLE_PART_BYTES = 20 * 1024 * 1024
 NOTION_VERSION = "2025-09-03"
 IMAGE_MIME_TYPES = {
@@ -52,8 +55,6 @@ IMAGE_MIME_TYPES = {
     ".apng": "image/apng",
 }
 HTML_MIME_TYPES = {".html": "text/html", ".htm": "text/html"}
-
-INLINE_CHILDREN_REQUIRED_TYPES = frozenset({"column", "column_list", "table", "tab"})
 
 DEFAULT_TYPE_OUTPUT = "Output Log"
 DEFAULT_TYPE_DOC = "Design Document"
@@ -845,12 +846,8 @@ class PublicationError(Exception):
     pass
 
 
-class UploadClient(Client):
-    """One SDK retry layer, restricted to unambiguous upload rejections.
-
-    These overrides target the pinned notion-client 3.1.0 retry hooks. Page and
-    append calls use the ordinary client and retain their existing retry loops.
-    """
+class PublicationClient(Client):
+    """Use notion-client 3.1.0's retry hooks only for unambiguous write rejections."""
 
     def _can_retry(self, error: Exception, method: str) -> bool:
         headers = getattr(error, "headers", {})
@@ -1054,77 +1051,91 @@ def make_notes(cwd_name: str, input_desc: str, ts: str) -> str:
     return f"cwd={cwd_name}; input={input_desc}; captured={ts}"
 
 
-def _is_retryable_error(exc: Exception) -> bool:
-    status = getattr(exc, "status", None)
-    if status in (403, 429):
-        return True
-    if isinstance(status, int) and status >= 500:
-        return True
-
-    code = getattr(exc, "code", None)
-    if getattr(code, "value", code) == "rate_limited":
-        return True
-    return False
+def _json_size(value: object) -> int:
+    # notion-client sends the body using HTTPX's compact UTF-8 JSON encoding.
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
 
 
-# Block types whose `children` must be supplied inline at creation time
-# (Notion rejects empty tables/columns; rows/columns can't be appended later).
-INLINE_CHILDREN_TYPES = {"table", "column_list", "column"}
+@dataclass
+class _BlockBatch:
+    blocks: list[dict] = field(default_factory=list)
+    pending: dict[int, list[_BlockBatch]] = field(default_factory=dict)
 
 
-def _pop_children_for_recursion(block: dict) -> list | None:
-    block_type = block.get("type")
-    if not block_type or block_type in INLINE_CHILDREN_TYPES:
-        return None
-    body = block.get(block_type)
-    if not isinstance(body, dict):
-        return None
-    return body.pop("children", None)
+def _children(block: dict) -> list[dict]:
+    return block[block["type"]].get("children", [])
+
+
+def _block_batches(blocks: list[dict]) -> list[_BlockBatch]:
+    """Plan all writes before uploading. Only first-level IDs are returned by append."""
+    budget = MAX_REQUEST_BYTES - _json_size({"children": []})
+    batches = []
+    batch = _BlockBatch()
+    count = size = 0
+    for block in blocks:
+        children = _children(block)
+        pending = []
+        # If any child needs its own ID, append the whole sibling list later
+        # so that its order is preserved. Don't modify the original plan.
+        if children and (
+            len(children) > MAX_CHILDREN_PER_REQUEST
+            or any(_children(child) for child in children)
+            or _json_size(block) > budget
+        ):
+            kind = block["type"]
+            body = block[kind].copy()
+            pending = body.pop("children")
+            if kind == "table":
+                # A new table must contain at least one full-width row.
+                body["children"], pending = pending[:1], pending[1:]
+            block = {**block, kind: body}
+
+        block_size = _json_size(block)
+        if block_size > budget:
+            raise ValueError("single block exceeds request size limit")
+        block_count = 1 + len(_children(block))
+        if (
+            len(batch.blocks) == MAX_CHILDREN_PER_REQUEST
+            or count + block_count > MAX_BLOCKS_PER_REQUEST
+            or size + block_size > budget
+        ):
+            batches.append(batch)
+            batch = _BlockBatch()
+            count = size = 0
+        if pending:
+            batch.pending[len(batch.blocks)] = _block_batches(pending)
+        batch.blocks.append(block)
+        count += block_count
+        size += block_size + 1  # comma before the next block
+    if batch.blocks:
+        batches.append(batch)
+    return batches
 
 
 def create_page(
     notion: Client,
-    data_source_id: str,
-    properties: dict,
-) -> dict:
-    parent = {"data_source_id": data_source_id}
-    attempt = 0
-    while True:
-        try:
-            return notion.pages.create(parent=parent, properties=properties)
-        except Exception as exc:  # pragma: no cover
-            attempt += 1
-            if not _is_retryable_error(exc) or attempt > 4:
-                raise
-            time.sleep(1.5**attempt)
+    request: dict,
+    batches: list[_BlockBatch],
+) -> tuple[dict, int]:
+    # Page creation returns no block IDs. Only send a self-contained batch.
+    if batches and not batches[0].pending:
+        candidate = {**request, "children": batches[0].blocks}
+        if _json_size(candidate) <= MAX_REQUEST_BYTES:
+            return notion.pages.create(**candidate), 1
+    return notion.pages.create(**request), 0
 
 
-def append_blocks(notion: Client, page_id: str, blocks: list[dict]) -> None:
-    if not blocks:
-        return
-
-    # Notion accepts at most two inline levels per request.
-    pending: list[list | None] = [_pop_children_for_recursion(b) for b in blocks]
-
-    created_ids: list[str] = []
-    for idx in range(0, len(blocks), MAX_CHILDREN_PER_REQUEST):
-        batch = blocks[idx : idx + MAX_CHILDREN_PER_REQUEST]
-        attempt = 0
-        while True:
-            try:
-                resp = notion.blocks.children.append(block_id=page_id, children=batch)
-                created_ids.extend(b.get("id", "") for b in resp.get("results", []))
-                break
-            except Exception as exc:  # pragma: no cover
-                attempt += 1
-                retryable = _is_retryable_error(exc)
-                if not retryable or attempt > 4:
-                    raise exc
-                time.sleep(1.5**attempt)
-
-    for created_id, children in zip(created_ids, pending):
-        if children and created_id:
-            append_blocks(notion, created_id, children)
+def append_blocks(notion: Client, page_id: str, batches: list[_BlockBatch]) -> None:
+    for batch in batches:
+        resp = notion.blocks.children.append(block_id=page_id, children=batch.blocks)
+        results = resp.get("results")
+        if not isinstance(results, list) or len(results) != len(batch.blocks):
+            raise PublicationError("block append: unexpected number of created blocks")
+        for index, children in batch.pending.items():
+            parent_id = results[index].get("id")
+            if not isinstance(parent_id, str) or not parent_id:
+                raise PublicationError("block append: missing parent block ID")
+            append_blocks(notion, parent_id, children)
 
 
 def parse_args() -> argparse.Namespace:
@@ -1233,8 +1244,14 @@ def main() -> int:
         args.lang or os.environ.get("NOTION_CAT_LANG") or inferred_lang
     )
     mode = "markdown" if use_markdown else "code"
+    request = {
+        "parent": {"data_source_id": data_source_id},
+        "properties": build_properties(title, type_value, source, notes),
+    }
 
     try:
+        if _json_size(request) > MAX_REQUEST_BYTES:
+            raise ValueError("page metadata exceeds request size limit")
         plan = (
             build_publish_plan(sources, args.images, args.html)
             if use_markdown
@@ -1244,6 +1261,7 @@ def main() -> int:
                 )
             )
         )
+        batches = _block_batches(plan.blocks)
     except (ValueError, OSError) as exc:
         eprint(f"planning: {exc}")
         return 2
@@ -1271,29 +1289,25 @@ def main() -> int:
         eprint("missing NOTION_CAT_DATA_SOURCE_ID")
         return 2
 
-    properties = build_properties(
-        title=title, type_value=type_value, source=source, notes=notes
-    )
     upload_ids: list[str] = []
     page_url: str | None = None
-    clients: list[Client] = []
-    stage = "upload creation"
+    notion: Client | None = None
+    stage = "upload creation" if plan.assets else "page creation"
     try:
-        if plan.assets:
-            uploader = UploadClient(
-                auth=token,
-                notion_version=NOTION_VERSION,
-                retry=RetryOptions(max_retries=2),
-                logger=_quiet_sdk_logger(),
-            )
-            clients.append(uploader)
-            upload_assets(uploader, plan, upload_ids)
-        stage = "page creation"
-        notion = Client(
-            auth=token, notion_version=NOTION_VERSION, logger=_quiet_sdk_logger()
+        notion = PublicationClient(
+            auth=token,
+            notion_version=NOTION_VERSION,
+            retry=RetryOptions(max_retries=2),
+            logger=_quiet_sdk_logger(),
         )
-        clients.append(notion)
-        page = create_page(notion, data_source_id=data_source_id, properties=properties)
+        if plan.assets:
+            upload_assets(notion, plan, upload_ids)
+            # Upload IDs contribute to the final serialized size.
+            stage = "block planning"
+            batches = _block_batches(plan.blocks)
+        stage = "page creation"
+        # Keep a recoverable page URL if attaching an uploaded file fails.
+        page, included = create_page(notion, request, [] if plan.assets else batches)
         page_id = page.get("id")
         if not page_id:
             raise PublicationError("page creation: no ID returned")
@@ -1301,8 +1315,8 @@ def main() -> int:
             page.get("url") or f"https://www.notion.so/{page_id.replace('-', '')}"
         )
         stage = "block append"
-        if plan.blocks:
-            append_blocks(notion, page_id, plan.blocks)
+        if batches:
+            append_blocks(notion, page_id, batches[included:])
         elif not args.suppress_output:
             eprint("note: empty input, no blocks appended")
     except Exception as exc:  # noqa: BLE001 — final CLI boundary; never expose API bodies
@@ -1317,8 +1331,8 @@ def main() -> int:
             )
         return 1
     finally:
-        for client in clients:
-            client.close()
+        if notion is not None:
+            notion.close()
 
     eprint(f"created: {page_url}")
     return 0
