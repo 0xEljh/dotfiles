@@ -746,6 +746,10 @@ def build_publish_plan(
     def planned(
         asset: LocalAsset, block: dict, source: MarkdownSource, placement: str
     ) -> dict:
+        # Reserve the upload UUID during size checks, including --dry-run.
+        block[block["type"]]["file_upload"] = {
+            "id": "00000000-0000-0000-0000-000000000000"
+        }
         asset = plan.assets.setdefault(asset.path, asset)
         plan.references.append(AssetReference(asset, source.label, placement, block))
         return {"type": "planned_asset", "block": block}
@@ -762,7 +766,7 @@ def build_publish_plan(
                 block = {
                     "object": "block",
                     "type": "embed",
-                    "embed": {"type": "file_upload", "file_upload": {}},
+                    "embed": {"type": "file_upload"},
                 }
                 converted.append(
                     planned(asset, block, source, "/".join((*ancestors, kind)))
@@ -802,7 +806,6 @@ def build_publish_plan(
                         "type": "image",
                         "image": {
                             "type": "file_upload",
-                            "file_upload": {},
                             "caption": caption,
                         },
                     }

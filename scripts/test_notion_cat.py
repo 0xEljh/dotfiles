@@ -184,6 +184,8 @@ class NotionCatTests(unittest.TestCase):
         for flags, text in [
             (["--notes", "x" * 500000], "small"),
             ([], "界" * 170000),
+            # The image fits with an empty file_upload but not with its UUID.
+            ([], "![" + "界" * 165500 + "x" * 238 + "](shot.png)"),
         ]:
             doc = self.doc("![x](shot.png)\n\n" + text)
             for mode in [[], ["--dry-run"]]:
