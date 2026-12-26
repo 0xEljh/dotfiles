@@ -112,21 +112,131 @@ class NotionCatTests(unittest.TestCase):
             patch.object(sys, "stderr", err),
             patch.object(sys, "stdin", input_stream),
             patch.object(cat, "load_env_files", return_value=None),
-            patch.object(cat, "Client", factory),
-            patch.object(cat, "UploadClient", factory),
+            patch.object(cat, "PublicationClient", factory),
         ):
             result = cat.main()
             out.flush()
             stdout = out.buffer.getvalue().decode()
         return result, stdout, err.getvalue(), factory
 
-    def appended(self):
+    def published(self):
         return [
             block
             for stage, payload in self.client.events
-            if stage == "append"
-            for block in payload["children"]
+            if stage in {"page", "append"}
+            for block in payload.get("children", [])
         ]
+
+    def test_shallow_siblings_and_table_publish_in_one_request(self):
+        text = "# Plan\n\n" + "".join(
+            f"- Step {i}\n  - first\n  - second\n" for i in range(40)
+        )
+        text += "\n> Note\n>\n> Details\n\n| Item |\n| --- |\n| Last |\n"
+        expected = cat.build_publish_plan(
+            [cat.MarkdownSource(text, "doc", self.root)], "upload"
+        ).blocks
+        result, _, err, _ = self.run_cli(self.doc(text))
+        self.assertEqual(result, 0, err)
+        self.assertEqual([s for s, _ in self.client.events], ["page"])
+        self.assertEqual(self.published(), expected)
+
+    def test_deep_list_uses_correct_parent_after_first_hundred_blocks(self):
+        text = (
+            "paragraph\n\n" * 100 + "- before\n- parent\n  - mid\n    - leaf\n- after"
+        )
+        result, _, err, _ = self.run_cli(self.doc(text))
+        self.assertEqual(result, 0, err)
+        page, roots, nested = [payload for _, payload in self.client.events]
+        self.assertEqual(len(page["children"]), 100)
+        self.assertEqual(roots["block_id"], "page-id")
+        kind = "bulleted_list_item"
+        self.assertEqual(
+            [b[kind]["rich_text"][0]["text"]["content"] for b in roots["children"]],
+            ["before", "parent", "after"],
+        )
+        self.assertNotIn("children", roots["children"][1][kind])
+        self.assertEqual(nested["block_id"], "block-2-1")
+        mid = nested["children"][0][kind]
+        self.assertEqual(mid["rich_text"][0]["text"]["content"], "mid")
+        self.assertEqual(
+            mid["children"][0][kind]["rich_text"][0]["text"]["content"], "leaf"
+        )
+
+    def test_missing_parent_response_stops_with_partial_page(self):
+        self.client.blocks.children.append = Mock(return_value={"results": []})
+        result, _, err, _ = self.run_cli(self.doc("- parent\n  - mid\n    - leaf"))
+        self.assertEqual(result, 1, err)
+        self.assertIn("block append", err)
+        self.assertIn("partial page: https://www.notion.so/pageid", err)
+        self.client.blocks.children.append.assert_called_once()
+
+    def test_short_append_response_reports_unconfirmed_attachment(self):
+        self.asset()
+        self.client.blocks.children.append = Mock(return_value={"results": []})
+        result, _, err, _ = self.run_cli(self.doc("![x](shot.png)"))
+        self.assertEqual(result, 1, err)
+        self.assertIn("block append", err)
+        self.assertIn("partial page: https://www.notion.so/pageid", err)
+        self.assertIn("upload-1", err)
+
+    def test_oversize_metadata_or_indivisible_block_fails_before_upload(self):
+        self.asset()
+        for flags, text in [
+            (["--notes", "x" * 500000], "small"),
+            ([], "界" * 170000),
+            # The image fits with an empty file_upload but not with its UUID.
+            ([], "![" + "界" * 165500 + "x" * 238 + "](shot.png)"),
+        ]:
+            doc = self.doc("![x](shot.png)\n\n" + text)
+            for mode in [[], ["--dry-run"]]:
+                result, _, err, factory = self.run_cli(*flags, *mode, doc)
+                self.assertEqual(result, 2)
+                self.assertIn("planning", err)
+                self.assertIn("size limit", err)
+                factory.assert_not_called()
+
+    def test_request_limits_include_nested_blocks_and_utf8_bytes(self):
+        for text in [
+            "".join(f"- parent {i}\n" + "  - child\n" * 50 for i in range(20)),
+            ("界" * 90000 + "\n\n") * 2,
+        ]:
+            self.client.events.clear()
+            result, _, err, _ = self.run_cli(self.doc(text))
+            self.assertEqual(result, 0, err)
+            self.assertEqual([s for s, _ in self.client.events], ["page", "append"])
+            expected = cat.build_publish_plan(
+                [cat.MarkdownSource(text, "doc", self.root)], "upload"
+            ).blocks
+            self.assertEqual(self.published(), expected)
+            for _, payload in self.client.events:
+                body = {k: v for k, v in payload.items() if k != "block_id"}
+                self.assertLessEqual(
+                    len(httpx.Request("POST", "/", json=body).content), 500000
+                )
+                self.assertLessEqual(
+                    sum(
+                        1 + len(b[b["type"]].get("children", []))
+                        for b in body["children"]
+                    ),
+                    1000,
+                )
+
+    def test_large_table_gets_initial_row_then_remaining_rows_in_order(self):
+        text = "| Name |\n| --- |\n" + "".join(f"| {i} |\n" for i in range(110))
+        result, _, err, _ = self.run_cli(self.doc(text))
+        self.assertEqual(result, 0, err)
+        _, table, *rest = [p for _, p in self.client.events]
+        rows = table["children"][0]["table"]["children"]
+        self.assertTrue(rows)
+        self.assertLessEqual(len(rows), 100)
+        for payload in rest:
+            self.assertEqual(payload["block_id"], "block-2-0")
+            self.assertLessEqual(len(payload["children"]), 100)
+            rows.extend(payload["children"])
+        self.assertEqual(
+            [r["table_row"]["cells"][0][0]["text"]["content"] for r in rows],
+            ["Name", *map(str, range(110))],
+        )
 
     def test_upload_order_caption_and_symlink_reuse(self):
         asset = self.asset()
@@ -140,7 +250,7 @@ class NotionCatTests(unittest.TestCase):
             [stage for stage, _ in self.client.events],
             ["limit", "create_upload", "send", "page", "append"],
         )
-        blocks = self.appended()
+        blocks = self.published()
         self.assertEqual(
             [b["type"] for b in blocks], ["paragraph", "image", "paragraph", "image"]
         )
@@ -164,7 +274,7 @@ class NotionCatTests(unittest.TestCase):
         self.assertEqual(
             [p["bytes"] for s, p in self.client.events if s == "send"], [b"a", b"b"]
         )
-        self.assertEqual([b["type"] for b in self.appended()], ["image", "image"])
+        self.assertEqual([b["type"] for b in self.published()], ["image", "image"])
 
     def test_html_fence_uploads_exact_bytes_as_embed_in_order(self):
         content = b"<!doctype html><button>Play</button><script>let n = 0;</script>\n"
@@ -176,7 +286,7 @@ class NotionCatTests(unittest.TestCase):
             [stage for stage, _ in self.client.events],
             ["limit", "create_upload", "send", "page", "append"],
         )
-        blocks = self.appended()
+        blocks = self.published()
         self.assertEqual(
             [block["type"] for block in blocks], ["paragraph", "embed", "paragraph"]
         )
@@ -203,7 +313,7 @@ class NotionCatTests(unittest.TestCase):
             [(name, b"a"), (name, b"b")],
         )
         self.assertEqual(
-            [b["embed"]["file_upload"]["id"] for b in self.appended()],
+            [b["embed"]["file_upload"]["id"] for b in self.published()],
             ["upload-1", "upload-2"],
         )
 
@@ -224,7 +334,7 @@ class NotionCatTests(unittest.TestCase):
                 self.client.events.clear()
                 result, _, err, _ = self.run_cli(*flags, doc)
                 self.assertEqual(result, 0, err)
-                blocks = self.appended()
+                blocks = self.published()
                 self.assertEqual([b["type"] for b in blocks], types)
                 self.assertEqual(
                     [p["mime"] for s, p in self.client.events if s == "send"], mimes
@@ -246,11 +356,9 @@ class NotionCatTests(unittest.TestCase):
                 self.client.events.clear()
                 result, _, err, _ = self.run_cli("--images=alt", self.doc(text))
                 self.assertEqual(result, 0, err)
-                appends = [p for s, p in self.client.events if s == "append"]
-                self.assertEqual(
-                    [b["type"] for b in appends[0]["children"]], [container]
-                )
-                self.assertEqual([b["type"] for b in appends[1]["children"]], ["embed"])
+                (parent,) = self.published()
+                (embed,) = parent[container]["children"]
+                self.assertEqual(embed["embed"]["file_upload"]["id"], "upload-1")
 
     def test_code_and_html_preserve_list_item_order(self):
         self.asset("viewer.html")
@@ -260,14 +368,9 @@ class NotionCatTests(unittest.TestCase):
         )
         result, _, err, _ = self.run_cli(doc)
         self.assertEqual(result, 0, err)
-        appends = [
-            payload for stage, payload in self.client.events if stage == "append"
-        ]
+        (parent,) = self.published()
         self.assertEqual(
-            [b["type"] for b in appends[0]["children"]], ["bulleted_list_item"]
-        )
-        self.assertEqual(
-            [b["type"] for b in appends[1]["children"]],
+            [b["type"] for b in parent["bulleted_list_item"]["children"]],
             ["code", "embed", "paragraph"],
         )
 
@@ -278,11 +381,10 @@ class NotionCatTests(unittest.TestCase):
         )
         result, _, err, _ = self.run_cli(doc)
         self.assertEqual(result, 0, err)
-        appends = [
-            payload for stage, payload in self.client.events if stage == "append"
-        ]
+        (parent,) = self.published()
         self.assertEqual(
-            [block["type"] for block in appends[1]["children"]], ["paragraph", "embed"]
+            [b["type"] for b in parent["bulleted_list_item"]["children"]],
+            ["paragraph", "embed"],
         )
 
     def test_invalid_html_references_fail_before_client_construction(self):
@@ -319,7 +421,8 @@ class NotionCatTests(unittest.TestCase):
                 self.client.events.clear()
                 result, _, err, _ = self.run_cli(*flags, self.doc(text))
                 self.assertEqual(result, 0, err)
-                self.assertEqual([s for s, _ in self.client.events], ["page", "append"])
+                self.assertEqual([s for s, _ in self.client.events], ["page"])
+                self.assertTrue(self.published())
 
     def test_html_unicode_controls_fail_before_client_construction(self):
         for char in ["\u0080", "\u009b"]:
@@ -382,7 +485,9 @@ class NotionCatTests(unittest.TestCase):
                     [b["type"] for b in appends[1]["children"]],
                     ["image", "paragraph", "image", "bulleted_list_item"],
                 )
-                self.assertEqual([b["type"] for b in appends[2]["children"]], ["image"])
+                nested = appends[1]["children"][-1]["bulleted_list_item"]["children"]
+                self.assertEqual([b["type"] for b in nested], ["image"])
+                self.assertEqual(nested[0]["image"]["file_upload"]["id"], "upload-1")
 
     def test_unsupported_placements_and_sources_fail_without_mutation(self):
         for text in [
@@ -462,8 +567,8 @@ class NotionCatTests(unittest.TestCase):
             "--images=alt", self.doc("text ![**description**](nonexistent.png)")
         )
         self.assertEqual(result, 0, err)
-        self.assertEqual([s for s, _ in self.client.events], ["page", "append"])
-        self.assertIn("description", str(self.appended()))
+        self.assertEqual([s for s, _ in self.client.events], ["page"])
+        self.assertIn("description", str(self.published()))
 
     def test_dry_run_without_credentials_lists_assets_and_metadata(self):
         asset = self.asset()
@@ -500,8 +605,8 @@ class NotionCatTests(unittest.TestCase):
                 self.client.events.clear()
                 result, _, err, _ = self.run_cli(*args, stdin=stdin)
                 self.assertEqual(result, 0, err)
-                self.assertEqual([s for s, _ in self.client.events], ["page", "append"])
-                self.assertEqual([b["type"] for b in self.appended()], ["code"])
+                self.assertEqual([s for s, _ in self.client.events], ["page"])
+                self.assertEqual([b["type"] for b in self.published()], ["code"])
                 expected = (
                     (Path(md).read_text() + "stdin" + Path(md).read_text())
                     if "-" in args
@@ -509,7 +614,7 @@ class NotionCatTests(unittest.TestCase):
                 )
                 if expected:
                     self.assertEqual(
-                        self.appended()[0]["code"]["rich_text"][0]["text"]["content"],
+                        self.published()[0]["code"]["rich_text"][0]["text"]["content"],
                         expected,
                     )
 
@@ -517,7 +622,8 @@ class NotionCatTests(unittest.TestCase):
         doc = self.doc("```md\n![alt](missing.png)\n```\n\n[ordinary](missing.png)")
         result, _, err, _ = self.run_cli(doc)
         self.assertEqual(result, 0, err)
-        self.assertEqual([s for s, _ in self.client.events], ["page", "append"])
+        self.assertEqual([s for s, _ in self.client.events], ["page"])
+        self.assertEqual([b["type"] for b in self.published()], ["code", "paragraph"])
 
     def test_failure_stages_do_not_replay_or_leak_responses(self):
         self.asset()
@@ -621,7 +727,49 @@ class NotionCatTests(unittest.TestCase):
                 self.assertIn("upload-1", err)
 
 
-class UploadRetryTests(unittest.TestCase):
+class PublicationRetryTests(unittest.TestCase):
+    def test_page_and_append_do_not_replay_ambiguous_writes(self):
+        for failure in ["POST", "PATCH"]:
+            with self.subTest(failure=failure):
+                methods = []
+
+                def respond(request, failure=failure, methods=methods):
+                    methods.append(request.method)
+                    if request.method == failure:
+                        return httpx.Response(
+                            503,
+                            json={
+                                "object": "error",
+                                "code": "service_unavailable",
+                                "message": "private response",
+                            },
+                        )
+                    return httpx.Response(200, json={"id": "page-id"})
+
+                with (
+                    httpx.Client(transport=httpx.MockTransport(respond)) as transport,
+                    patch.object(sys, "argv", ["notion-cat", "--suppress-output"]),
+                    patch.object(
+                        sys, "stdin", io.TextIOWrapper(io.BytesIO(b"x" * 600000))
+                    ),
+                    patch.object(sys, "stderr", io.StringIO()) as err,
+                    patch.dict(
+                        os.environ,
+                        {"NOTION_TOKEN": "test", "NOTION_CAT_DATA_SOURCE_ID": "test"},
+                        clear=True,
+                    ),
+                    patch.object(cat, "load_env_files", return_value=None),
+                    patch("notion_client.client.httpx.Client", return_value=transport),
+                    patch("notion_client.client.time.sleep"),
+                ):
+                    self.assertEqual(cat.main(), 1)
+                self.assertEqual(
+                    methods, ["POST"] if failure == "POST" else ["POST", "PATCH"]
+                )
+                self.assertIn("HTTP 503", err.getvalue())
+                self.assertNotIn("private response", err.getvalue())
+                self.assertEqual("partial page" in err.getvalue(), failure == "PATCH")
+
     def test_only_explicit_rejections_replay_binary_send(self):
         for status, code, attempts in [
             (429, "rate_limited", 3),
@@ -649,7 +797,7 @@ class UploadRetryTests(unittest.TestCase):
                     )
 
                 with httpx.Client(transport=httpx.MockTransport(respond)) as transport:
-                    client = cat.UploadClient(
+                    client = cat.PublicationClient(
                         auth="test",
                         client=transport,
                         notion_version=cat.NOTION_VERSION,
@@ -678,7 +826,7 @@ class UploadRetryTests(unittest.TestCase):
             raise httpx.ReadTimeout("ambiguous", request=request)
 
         with httpx.Client(transport=httpx.MockTransport(respond)) as transport:
-            client = cat.UploadClient(
+            client = cat.PublicationClient(
                 auth="test", client=transport, retry=RetryOptions(max_retries=2)
             )
             with self.assertRaises(RequestTimeoutError):
