@@ -208,23 +208,28 @@ def format_health_alert(
     transitions: list[Transition], *, host: str = "sleeper-service",
     details_command: str = HEALTH_DETAILS_COMMAND,
 ) -> str:
-    if len(transitions) == 1:
+    disk_labels = {"critical": "🚨 DISK SPACE CRITICAL", "warning": "⚠️ LOW DISK SPACE"}
+    # Put the worst disk first, even when many services change on the same poll.
+    disk = next((t for level in disk_labels for t in transitions
+                 if t.new == level and t.name.startswith("disk ")), None)
+    if disk:
+        path = disk.name.removeprefix("disk ")
+        headline = f"{disk_labels[disk.new]} · {host} {path} · {disk.detail}"
+        lines = [headline, f"Check space: df -h -- {shlex.quote(path)}"]
+    elif len(transitions) == 1:
         t = transitions[0]
-        disk_label = {"warning": "Low disk space", "critical": "Disk space critical"}.get(t.new)
-        if disk_label and t.name.startswith("disk "):
-            path = t.name.removeprefix("disk ")
-            return _plain_list(f"{disk_label} · {host} {path} · {t.detail}",
-                               [f"Check space: df -h -- {shlex.quote(path)}"],
-                               f"Full status on {host}:\n{details_command}")
         status = _transition_status(t)
         headline = f"{t.name}: {status} on {host}"
         detail = _transition_detail(t)
         return _plain_list(headline, [detail] if detail else [],
                            f"Full status on {host}:\n{details_command}")
 
-    outcome = _health_counts((t.new for t in transitions), healthy_label="recovered")
-    lines = [f"{host} · {outcome}"]
+    else:
+        outcome = _health_counts((t.new for t in transitions), healthy_label="recovered")
+        lines = [f"{host} · {outcome}"]
     for t in transitions:
+        if t is disk:
+            continue
         status = _transition_status(t)
         detail_text = _transition_detail(t)
         detail = f" · {detail_text}" if detail_text else ""

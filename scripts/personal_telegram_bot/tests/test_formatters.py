@@ -116,7 +116,7 @@ def test_health_alert_uses_host_label():
 
     text = format_health_alert(transitions, host="contents-may-differ")
 
-    assert text.startswith("Low disk space · contents-may-differ / · 81.0% used")
+    assert text.startswith("⚠️ LOW DISK SPACE · contents-may-differ /")
     assert "81.0% used" in text
 
 
@@ -127,14 +127,15 @@ def test_health_failure_is_visible_in_the_first_line():
     assert text == "api.service: failed on sleeper-service"
 
 
-def test_mixed_health_batch_leads_with_severity_counts():
+def test_critical_disk_leads_the_notification_even_in_a_mixed_batch():
     text = format_health_alert([
-        Transition(name="disk /", old="warning", new="critical", detail="95% used"),
         Transition(name="api.service", old="ok", new="fail", detail="inactive"),
+        Transition(name="disk /data", old="ok", new="warning", detail="83% used"),
+        Transition(name="disk /", old="warning", new="critical", detail="95% used, 4 GiB available"),
         Transition(name="web.service", old="fail", new="ok", detail="active"),
     ])
-    assert text.splitlines()[0] == "sleeper-service · 1 critical · 1 failed · 1 recovered"
-    assert "disk /: critical · 95% used" in text
+    assert text.splitlines()[0] == "🚨 DISK SPACE CRITICAL · sleeper-service / · 95% used, 4 GiB available"
+    assert "disk /data: warning" in text
     assert "api.service: failed · inactive" in text
     assert "web.service: recovered" in text
 
