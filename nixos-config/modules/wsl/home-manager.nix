@@ -42,8 +42,11 @@ in
 
   services.t3Serve = {
     enable = true;
+    # Keep WSL on the upgraded release: the old build cannot use migrated state.
+    t3Version = "0.1.18";
     useTailscaleServe = true;
-    tailscaleServePort = 443;
+    # The Windows VPN server binds 443, so Tailscale cannot bind it in mirrored WSL.
+    tailscaleServePort = 9443;
   };
 
   home = {
