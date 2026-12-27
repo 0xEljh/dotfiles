@@ -1,7 +1,6 @@
 ---
 description:
-  Independent broad design reviewer using GLM 5.4 for a different-model
-  perspective alongside the Fable default. Use liberally when no narrower
+  Independent broad design reviewer. Use liberally when no narrower
   specialist fits, or when another independent pass would help. Not
   implementation review. Supply the proposal, not other reviewers' findings.
 mode: subagent

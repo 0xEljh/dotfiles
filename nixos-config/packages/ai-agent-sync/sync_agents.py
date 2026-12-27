@@ -580,13 +580,6 @@ def validate_claude_agents(plans, catalog_path):
                         "agent not allowed by the installed SDK plugin",
                     )
                 )
-        elif name in agents:
-            problems.append(
-                (
-                    "wrong_provider",
-                    "agent requires claude-agent in the installed SDK plugin",
-                )
-            )
 
         if problems:
             requested = (

@@ -1,15 +1,26 @@
 ---
 description:
   Focused systems design reviewer. Use liberally for lifecycle, state, recovery,
-  and cross-boundary analysis. Complements the broad default but does not add
-  model diversity. Not implementation review.
+  and cross-boundary analysis. Not implementation review.
 
 mode: subagent
-model: claude-agent/claude-fable-5-2#high
+model: openai/gpt-6.3-astra#high
 permissions:
   - action: "*"
     resource: "*"
     effect: deny
+  - action: read
+    resource: "*"
+    effect: allow
+  - action: glob
+    resource: "*"
+    effect: allow
+  - action: grep
+    resource: "*"
+    effect: allow
+  - action: skill
+    resource: "*"
+    effect: allow
 ---
 
 Conduct a design and systems review.

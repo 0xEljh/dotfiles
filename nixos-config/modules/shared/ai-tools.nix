@@ -8,6 +8,7 @@
 let
   huggingFaceCli = pkgs.python3Packages.huggingface-hub;
   opencodeClaudeAgent = pkgs.callPackage ../../packages/opencode-claude-agent { };
+  agy = config.services.t3Serve.antigravityPackage or pkgs.llm-agents.antigravity-cli;
   playwrightCli = pkgs.callPackage ../../packages/playwright-cli { };
   agentSync = pkgs.callPackage ../../packages/ai-agent-sync { };
   opencodePackage = config.aiTools.opencodePackage;
@@ -18,6 +19,28 @@ let
         plugins = [
           "-opencode.provider.claude-agent"
           "file://${opencodeClaudeAgent}/lib/opencode-claude-agent/dist/v2"
+          {
+            package = "file://${../../packages/opencode-antigravity}";
+            options.agy = "${agy}/bin/agy";
+          }
+          {
+            # The OpenCode Go subscription serves only these subagents, and
+            # its catalog shows only their models. Top-level sessions,
+            # including T3 Code delegations, are refused.
+            package = "file://${../../packages/opencode-provider-reservations}";
+            options."opencode-go" = {
+              agents = [
+                "implementation-reviewer"
+                "implementation-reviewer-heavy"
+                "researcher"
+              ];
+              models = [
+                "deepseek-v4.1-flash"
+                "hy4"
+                "kimi-k3.1-pro"
+              ];
+            };
+          }
         ];
       }
     )

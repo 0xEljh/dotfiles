@@ -62,14 +62,9 @@ export function assertAllowedAgent(agent: string | undefined): void {
   }
 }
 
-export function assertReviewerModel(agent: string, providerId: string, modelId: string): void {
-  if (
-    ALLOWED_AGENT_NAMES.has(agent) &&
-    (providerId !== PROVIDER_ID || !Object.hasOwn(MODELS, modelId))
-  ) {
-    throw new Error(
-      `Model policy violation: ${agent} requires ${PROVIDER_ID} with one of ${Object.keys(MODELS).join(", ")}; selected ${providerId}/${modelId}`,
-    )
+export function assertReviewerModel(modelId: string): void {
+  if (!Object.hasOwn(MODELS, modelId)) {
+    throw new Error(`Model policy violation: unsupported ${PROVIDER_ID} model ${modelId}`)
   }
 }
 
