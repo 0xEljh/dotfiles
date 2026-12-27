@@ -1,7 +1,10 @@
+import atexit
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
+from functools import cache
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,6 +16,49 @@ def git(path, *args):
     return subprocess.check_output(["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-C", str(path), *args], stderr=subprocess.DEVNULL).decode().strip()
 
 
+# Both worktrees are siblings of the bare repository. Git resolves this URL
+# from each worktree, so even the first push after a copy stays in that copy.
+ORIGIN = "../origin.git"
+
+
+@cache
+def repository_template():
+    temp = tempfile.TemporaryDirectory()
+    root = Path(temp.name)
+    try:
+        head, base = build_repository(root)
+    except BaseException:
+        temp.cleanup()
+        raise
+    atexit.register(temp.cleanup)
+    return root, head, base
+
+
+def build_repository(root):
+    seed = root / "seed"
+    subprocess.run(["git", "init", "--bare", str(root / "origin.git")], check=True, capture_output=True)
+    subprocess.run(["git", "init", "-b", "main", str(seed)], check=True, capture_output=True)
+    git(seed, "config", "user.name", "Test")
+    git(seed, "config", "user.email", "test@example.test")
+    (seed / "code.txt").write_text("original\n")
+    git(seed, "add", ".")
+    git(seed, "commit", "-m", "initial")
+    git(seed, "remote", "add", "origin", ORIGIN)
+    git(seed, "push", "origin", "main")
+    git(seed, "checkout", "-b", "topic")
+    (seed / "topic.txt").write_text("topic\n")
+    git(seed, "add", ".")
+    git(seed, "commit", "-m", "topic")
+    git(seed, "push", "origin", "topic")
+    head = git(seed, "rev-parse", "HEAD")
+    base = git(seed, "rev-parse", "main")
+    ops = GitOps(root / "owned", ORIGIN)
+    ops.prepare("topic", head, "main", base)
+    git(ops.path, "config", "user.name", "Test")
+    git(ops.path, "config", "user.email", "test@example.test")
+    return head, base
+
+
 class Repository(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -20,26 +66,9 @@ class Repository(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.origin = self.root / "origin.git"
         self.seed = self.root / "seed"
-        subprocess.run(["git", "init", "--bare", str(self.origin)], check=True, capture_output=True)
-        subprocess.run(["git", "init", "-b", "main", str(self.seed)], check=True, capture_output=True)
-        git(self.seed, "config", "user.name", "Test")
-        git(self.seed, "config", "user.email", "test@example.test")
-        (self.seed / "code.txt").write_text("original\n")
-        git(self.seed, "add", ".")
-        git(self.seed, "commit", "-m", "initial")
-        git(self.seed, "remote", "add", "origin", str(self.origin))
-        git(self.seed, "push", "origin", "main")
-        git(self.seed, "checkout", "-b", "topic")
-        (self.seed / "topic.txt").write_text("topic\n")
-        git(self.seed, "add", ".")
-        git(self.seed, "commit", "-m", "topic")
-        git(self.seed, "push", "origin", "topic")
-        self.head = git(self.seed, "rev-parse", "HEAD")
-        self.base = git(self.seed, "rev-parse", "main")
-        self.ops = GitOps(self.root / "owned", str(self.origin))
-        self.ops.prepare("topic", self.head, "main", self.base)
-        git(self.ops.path, "config", "user.name", "Test")
-        git(self.ops.path, "config", "user.email", "test@example.test")
+        template, self.head, self.base = repository_template()
+        shutil.copytree(template, self.root, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.sample"))
+        self.ops = GitOps(self.root / "owned", ORIGIN)
 
     def candidate(self):
         (self.ops.path / "topic.txt").write_text("maintained\n")
@@ -162,7 +191,7 @@ class PublicationTests(Repository):
 
     def test_multiple_push_urls_are_rejected(self):
         candidate = self.candidate()
-        git(self.ops.path, "config", "--add", "remote.origin.pushurl", str(self.origin))
+        git(self.ops.path, "config", "--add", "remote.origin.pushurl", self.ops.remote)
         git(self.ops.path, "config", "--add", "remote.origin.pushurl", str(self.root / "unintended.git"))
         with self.assertRaisesRegex(Blocked, "remote changed"):
             self.ops.publish("topic", self.head, candidate)
