@@ -5,6 +5,20 @@ metadata:
   credits: mattpocock,roshansada
 ---
 
+Write for a reviewer deciding whether to accept the change. Every sentence
+should help them understand what changes, why, what trade-offs it makes,
+or how much confidence to place in it.
+
+The agent's handoff belongs in chat. Separate limitations of the change
+and its evidence from the circumstances of the work:
+
+- PR: Delivery was tested against a simulated receiver. Live delivery
+  remains unverified.
+- Chat: The staging credentials were unavailable, CI was blocked by
+  billing, and the independent reviewer exhausted its quota.
+
+Apply the same distinction to PR comments and updates.
+
 Use this template for a PR body:
 
 ```markdown
@@ -17,6 +31,8 @@ Use this template for a PR body:
 ## Evidence
 
 ## Design Choices
+
+## Related changes (optional)
 ```
 
 ## Sections
@@ -183,6 +199,23 @@ Again, don't spam. There's usually only about 2-3 critical decisions. But make
 sure that a reviewer is provided with sufficient context to understand the
 decision (that is contained within the PR text, and not simply name dropped;
 internal docs don't count). Acknowledge any trade-offs that were accepted.
+
+### Related changes
+
+Help reviewers navigate related work. Distinguish dependencies from
+overlap: sharing a file does not imply a required merge order.
+
+- For a stack, show the review order near the top of the Summary:
+  `#123 → **#124 (this PR)** → #125`.
+- For a single relationship, a linked sentence usually suffices.
+- For several independent relationships, use a compact table:
+  `PR | Relationship | Implication`.
+
+Describe integration risks in terms of behavior that must survive the
+combined changes. Leave the mechanics of reconciliation to agent chat.
+
+Use a dedicated section when the relationships warrant one. Avoid
+repeating information already clear from the Summary.
 
 ---
 

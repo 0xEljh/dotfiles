@@ -98,7 +98,13 @@ PR when it is the target of the request.
 Follow linked PRs and issues, including links to other repositories. Read their
 diffs, base and head branches, status, and relevant discussion to understand
 dependencies, overlap, and merge order. Make those relationships explicit in the
-PR body. Use edits, comments, labels, and linking tools as needed to coordinate
+PR body following the `pr` skill's Related changes guidance.
+
+The guiding principle should be **prominence proportional to consequence**.
+Dependencies are navigation, overlaps are context, and integration risks are
+substantive technical information.
+
+Use edits, comments, labels, and linking tools as needed to coordinate
 the requested changes. Treat broad permissions as tools for the assigned task,
 not as instructions to merge or change unrelated PRs.
 
