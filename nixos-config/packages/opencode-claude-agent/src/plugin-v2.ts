@@ -56,13 +56,12 @@ export default Plugin.define({
       context.tools = {}
     }, { providerID: PROVIDER_ID })
 
-    // Unscoped so a reviewer selecting a different provider still hits policy.
     await ctx.session.hook("model.request", async request => {
-      if (request.kind === "primary" || request.kind === "generate") {
-        assertReviewerModel(request.agent, request.model.providerID, request.model.id)
-      }
       if (request.model.providerID !== PROVIDER_ID) return
       assertAllowedAgent(request.agent)
+      if (request.kind === "primary" || request.kind === "generate") {
+        assertReviewerModel(request.model.id)
+      }
 
       const connection = await ctx.integration.connection.active(PROVIDER_ID).catch(() => {
         throw new Error("Claude Agent could not resolve its connection")

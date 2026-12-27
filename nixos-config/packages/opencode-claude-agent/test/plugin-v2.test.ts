@@ -156,16 +156,13 @@ describe("v2 reviewer registration and routing", () => {
     expect(h.status).toHaveBeenLastCalledWith(expect.objectContaining({ status: undefined }))
   })
 
-  test.each(["primary", "generate"] as const)("rejects wrong provider/model for a %s reviewer request before attaching identity", async kind => {
+  test.each(["primary", "generate"] as const)("only validates Claude models for a %s reviewer request", async kind => {
     const h = await setup()
-    for (const model of [
-      { providerID: h.Provider.ID.make("openai"), id: h.Model.ID.make("gpt-5.5") },
-      { providerID: h.Provider.ID.make("claude-agent"), id: h.Model.ID.make("unsupported") },
-    ]) {
-      const input = h.request({ kind, model })
-      await expect(h.run(input)).rejects.toThrow("Model policy violation")
-      expect(input.headers).toEqual({ "existing-header": "retained" })
-    }
+    const input = h.request({ kind, model: { providerID: h.Provider.ID.make("antigravity"), id: h.Model.ID.make("gemini-4-neon-high") } })
+    await h.run(input)
+    expect(input.headers).toEqual({ "existing-header": "retained" })
+    const bad = h.request({ kind, model: { providerID: h.Provider.ID.make("claude-agent"), id: h.Model.ID.make("unsupported") } })
+    await expect(h.run(bad)).rejects.toThrow("Model policy violation")
     expect(h.active).not.toHaveBeenCalled()
   })
 

@@ -86,17 +86,17 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual((agents / "reviewer.md").resolve(), native)
         self.assertTrue((agents / "other.md").is_file())
 
-    def test_check_passes_for_supported_pins_and_flags_wrong_provider(self):
+    def test_sdk_allowlist_does_not_reserve_roles_for_claude(self):
         self.agent("reviewer", "claude-agent/fable#medium")
         self.agent("reviewer-systems", "claude-agent/fable#high")
         result = self.run_sync("--check")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.home.exists())
 
-        self.agent("reviewer", "openai/model#high")
+        self.agent("reviewer", "antigravity/gemini-4-neon-high")
+        self.agent("reviewer-systems", "openai/gpt-6.3-astra#high")
         result = self.run_sync("--check")
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("requires claude-agent", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_malformed_catalog_fails_check_but_does_not_block_sync(self):
         self.agent("reviewer", "claude-agent/fable#high")

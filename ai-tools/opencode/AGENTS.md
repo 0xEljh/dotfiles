@@ -1,24 +1,19 @@
 ## Design review
 
 These roles review proposals, plans, and design documents, not implementations.
-After drafting a non-trivial design, run `reviewer`: Fable 5.2 at medium effort
-through the Claude Agent SDK. It is the normal broad review, not an escalation
-reserved for exceptional designs.
+After drafting a non-trivial design, run `reviewer` for broad design review.
+Supply the proposal and relevant repository context in the request; this
+reviewer works from the supplied text.
 
-For Claude SDK reviews in OpenCode, launch the named reviewer with its model
-pin. A T3 child with only `claude-agent/...` selected starts as `build`, which
-the review-only provider rejects.
+Normally add an independent reviewer chosen by design requirements:
 
-Normally add at least one different-model reviewer. Best chosen by design
-requirements:
-
-- `reviewer-independent` (GLM 5.4): another broad perspective when no
+- `reviewer-independent`: another broad perspective when no
   narrower specialist fits, or when another independent review would help.
-- `reviewer-architecture` (GPT-6.3 Astra): independent reframing, alternatives,
+- `reviewer-architecture`: independent reframing, alternatives,
   module boundaries, coupling, APIs, and hard-to-reverse decisions.
-- `reviewer-systems` (Fable 5.2): state, lifecycle, distributed behavior,
+- `reviewer-systems`: state, lifecycle, distributed behavior,
   migrations, rollout, and cross-boundary failure handling.
-- `reviewer-redteam` (GLM 5.4 at `max`): security, concurrency, destructive operations,
+- `reviewer-redteam`: security, concurrency, destructive operations,
   privacy, and public boundaries.
 
 Use these specialists liberally wherever their perspective could change the
@@ -27,8 +22,8 @@ design, not only for critical work.
 These are advisory defaults, not a fixed review count. A narrow, low-risk design
 may need only the default. Broad or consequential designs often benefit from
 several specialists. State the reason when using fewer reviews. Do not run every
-role mechanically. Never silently substitute a non-SDK provider or older model
-if the configured SDK model is unavailable; report the blocker.
+role mechanically. Report unavailable reviewers rather than silently
+substituting another model.
 
 Run discovery reviewers independently and preferably in parallel. Give each the
 proposal, requirements, and relevant repository context, not other reviewers'
@@ -68,6 +63,9 @@ isolated or disposable environments and complete teardown and cleanup.
 After implementation and verification, when static review is required, run
 `implementation-reviewer`, `implementation-reviewer-heavy`, or both as usual.
 Run `implementation-reviewer-glm` in parallel with the selected reviewers.
+Launch these roles by name with OpenCode's `subagent` tool. Selecting only
+the model in T3 starts a `build` session without the reviewer's permissions.
+Supply the packet inline or in the workspace so the reviewers can read it.
 Give each reviewer the same complete review packet. Keep their reports
 independent until all reviews finish.
 

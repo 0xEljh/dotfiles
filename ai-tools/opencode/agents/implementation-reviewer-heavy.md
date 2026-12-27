@@ -5,7 +5,6 @@ description:
   packet; cannot execute commands or independently reproduce results. This agent
   is a heavy-weight variant. Use to review deep changes.
 mode: subagent
-hidden: true
 model: opencode-go/kimi-k3.1-pro
 variant: high
 permission:
