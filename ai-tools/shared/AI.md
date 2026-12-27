@@ -134,10 +134,9 @@ verification in the final response.
 When PR delivery is in scope, push the intended changes to the private
 repository and open a draft PR without asking for separate approval. Honor
 explicit publication restrictions. Publish the draft even if checks are
-missing, failing, or inconclusive. Record those gaps and the next steps in the
-PR body, then return the URL so follow-up work has a place to start. Leave the PR
-in draft. Publishing it does not authorize marking it ready, merging, or
-deploying.
+missing, failing, or inconclusive. Report the PR URL, outstanding checks,
+blockers and next steps directly to the user in chat. Leave the PR in draft.
+Publishing it does not authorize marking it ready, merging, or deploying.
 
 If potential solution space is tractable, consider forking out and having
 subagents cover alternative solutions before resolving them; this is preferably
