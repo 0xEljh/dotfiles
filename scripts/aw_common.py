@@ -243,6 +243,10 @@ AW_HOST_ALIASES = {
 
 T3_CODE_HOST = "sleeper-service.tail82ff8b.ts.net"
 T3_CODE_PORT = 3773
+T3_CODE_HTTPS_PORTS = {
+    "sleeper-service.inanga-kardashev.ts.net": (None, 443),
+    "contents-may-differ.inanga-kardashev.ts.net": (None, 443, 9443),
+}
 
 LOCALHOST_HOSTS = {
     "localhost",
@@ -540,12 +544,9 @@ def get_browser_dev_tool_name(url: str, title: str = "") -> str | None:
         return "T3 Code"
 
     if (
-        hostname in (
-            "sleeper-service.inanga-kardashev.ts.net",
-            "contents-may-differ.inanga-kardashev.ts.net",
-        )
-        and parsed_url.scheme == "https"
-        and parsed_url.port in (None, 443)
+        parsed_url.scheme == "https"
+        and hostname in T3_CODE_HTTPS_PORTS
+        and parsed_url.port in T3_CODE_HTTPS_PORTS[hostname]
     ):
         return "T3 Code"
 
