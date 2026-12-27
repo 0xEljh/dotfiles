@@ -48,15 +48,29 @@ excluded and why. For each workstream, note:
 - Setup or shared resources that need coordination.
 - Final integration or synthesis, when the overall outcome needs it.
 
-Run independent work in parallel. Choose concurrency to suit the work and available
-resources. Add workers for promising independent approaches as they emerge.
-When execution or measurement must be serial, continue independent investigation
-and prototyping in parallel.
+Run independent work in parallel. Add workers for promising independent approaches
+as they emerge.
 
 When multiple code workers contribute to one combined outcome, include
 an integration workstream that combines their changes in its own worktree and
 verifies the result. One code worker needs no separate integrator. Leave independent
 outputs separate when requested, and add synthesis only when the outcome needs it.
+
+## Coordinate expensive phases
+
+When workers could contend, check current headroom on the shared host for the
+resources that matter: processors, memory, disk space, or scarce devices. In each
+affected brief, assign a share or a turn. For example, split build jobs between
+two workers if both builds fit in memory; otherwise start the second build after
+the first finishes. Keep lightweight work moving in parallel. Count background
+jobs against their share until they stop, and reassess if conditions change.
+
+Assign a shared expensive check, such as a baseline suite, to one worker.
+Pass the verified result to others only when the command, inputs, and environment
+are equivalent and independence is not required.
+Keep independent acceptance, branch checks, and final verification
+on their respective targets. If required output is lost, recover it or rerun
+the affected check before claiming success, even after a zero exit status.
 
 ## Run the workstreams
 

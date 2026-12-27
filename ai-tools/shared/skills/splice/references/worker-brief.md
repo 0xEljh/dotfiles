@@ -18,6 +18,10 @@ excerpts if they are unavailable from its checkout.
 - Inputs: [prerequisite findings, files, or code branches, and how to use them].
 - Workspace: [assigned isolated worktree and intended starting point].
 - Verification: [task-specific checks beyond the repository's normal workflow].
+- If sharing resources: [expensive phases, your share or start condition, and
+  checks to provide or obtain]. Include helpers and background jobs in your
+  share. Report jobs still running and give the command, inputs, environment,
+  and result for shared checks.
 
 The user has authorized the work in this brief. Take reversible actions without
 asking for approval. Use your assigned worktree and normal workflow, including
