@@ -16,6 +16,9 @@ class _Response:
     def __init__(self, payload):
         self._payload = payload
 
+    def raise_for_status(self):
+        pass
+
     def json(self):
         return self._payload
 
@@ -65,7 +68,7 @@ class PushAwBucketSelectionTests(unittest.TestCase):
             ],
         }
 
-        def fake_get(url, params=None):
+        def fake_get(url, params=None, timeout=None):
             if url.endswith("/buckets"):
                 return _Response(buckets)
             bucket_id = url.rsplit("/", 2)[-2]
@@ -125,7 +128,7 @@ class PushAwBucketSelectionTests(unittest.TestCase):
             ],
         }
 
-        def fake_get(url, params=None):
+        def fake_get(url, params=None, timeout=None):
             if url.endswith("/buckets"):
                 return _Response(buckets)
             bucket_id = url.rsplit("/", 2)[-2]

@@ -33,7 +33,7 @@ mkdir -p "$ANALYTICS_DIR"
 uv run aw_analytics_export.py --output "$ANALYTICS_DIR/${YYMMDD}_aw_analytics.json" || FAILED="$FAILED aw_analytics_export"
 
 # Recap reads only the completed UTC weeks from this desktop-only export.
-python3 "$HOME/digital-garden/scripts/export-desktop.py" \
+uv run --no-project python3 "$HOME/digital-garden/scripts/export-desktop.py" \
   --scripts-dir "$SCRIPT_DIR" --output "$ANALYTICS_DIR/desktop.json" \
   || FAILED="$FAILED desktop_export"
 
