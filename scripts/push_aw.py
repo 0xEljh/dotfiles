@@ -10,6 +10,7 @@ import json
 import subprocess
 import socket
 import os
+from tempfile import TemporaryDirectory
 from datetime import datetime, timedelta
 from collections import Counter
 from zoneinfo import ZoneInfo
@@ -90,7 +91,8 @@ def get_aw_data(target_date=None):
 
     params = {"start": start_of_day.isoformat(), "end": end_time.isoformat()}
 
-    resp = requests.get(f"{base_url}/buckets")
+    resp = requests.get(f"{base_url}/buckets", timeout=30)
+    resp.raise_for_status()
     buckets = resp.json()
 
     target_data = {}
@@ -102,9 +104,14 @@ def get_aw_data(target_date=None):
 
     def fetch_events(bucket_id):
         print(f"Fetching events for: {bucket_id}")
-        return requests.get(
-            f"{base_url}/buckets/{bucket_id}/events", params=params
-        ).json()
+        response = requests.get(
+            f"{base_url}/buckets/{bucket_id}/events", params=params, timeout=60
+        )
+        response.raise_for_status()
+        events = response.json()
+        if not isinstance(events, list):
+            raise ValueError("Invalid ActivityWatch event list")
+        return events
 
     selected_bucket_ids = []
     for bucket_id in watcher_bucket_ids:
@@ -164,28 +171,17 @@ def sync_to_sleeper_service(data, target_date=None):
         date_str = target_date.strftime("%Y-%m-%d")
 
     filename = f"aw_{hostname}_{date_str}.json"
-    local_path = f"/tmp/{filename}"
-
-    with open(local_path, "w") as f:
-        json.dump(data, f)
-
-    print(f"Pushing {filename} to {SLEEPER_SERVICE_ALIAS}...")
-
-    cmd = [
-        "rsync",
-        "-az",
-        local_path,
-        f"{SLEEPER_SERVICE_ALIAS}:{SLEEPER_SERVICE_DEST_DIR}",
-    ]
-
-    try:
-        subprocess.run(cmd, check=True)
-        print("Sync success.")
-        subprocess.run(["rm", local_path])
-        return True
-    except subprocess.CalledProcessError as e:
-        print(f"Sync failed. Check SSH connection to '{SLEEPER_SERVICE_ALIAS}'.")
-        return False
+    with TemporaryDirectory() as directory:
+        local_path = os.path.join(directory, filename)
+        with open(local_path, "w") as f:
+            json.dump(data, f)
+        os.chmod(local_path, 0o600)
+        print(f"Pushing {filename} to {SLEEPER_SERVICE_ALIAS}...")
+        result = subprocess.run([
+            "rsync", "-azc", local_path,
+            f"{SLEEPER_SERVICE_ALIAS}:{SLEEPER_SERVICE_DEST_DIR}",
+        ])
+        return result.returncode == 0
 
 
 if __name__ == "__main__":
@@ -193,7 +189,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "date",
         nargs="?",
-        help="Date to push (YYYY-MM-DD format). Defaults to today.",
+        help="Push one date (YYYY-MM-DD). Defaults to today and yesterday.",
     )
     parser.add_argument(
         "-y",
@@ -203,14 +199,30 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
-    target_date = None
+    today = datetime.now(TARGET_TZ).date()
+    yesterday = today - timedelta(days=1)
     if args.yesterday:
-        target_date = datetime.now(TARGET_TZ).date() - timedelta(days=1)
+        dates = [yesterday]
     elif args.date:
-        target_date = datetime.strptime(args.date, "%Y-%m-%d").date()
-
-    data = get_aw_data(target_date)
-    if count_events(data) > 0:
-        sync_to_sleeper_service(data, target_date)
+        dates = [datetime.strptime(args.date, "%Y-%m-%d").date()]
     else:
-        print(f"No ActivityWatch events found for {target_date or 'today'}.")
+        # The last hourly push can miss activity before local midnight.
+        dates = [today, yesterday]
+
+    failed = False
+    for day in dates:
+        try:
+            data = get_aw_data(day)
+            if not count_events(data):
+                print(f"No ActivityWatch events found for {day}.")
+                continue
+            if len(dates) > 1 and day == yesterday:
+                host = export_hostname(data)
+                if not all(data.get(f"aw-watcher-{kind}_{host}") for kind in ("window", "afk")):
+                    raise ValueError("Incomplete desktop snapshot")
+            if not sync_to_sleeper_service(data, day):
+                failed = True
+        except (OSError, ValueError, requests.RequestException) as error:
+            print(f"Sync failed for {day}: {type(error).__name__}")
+            failed = True
+    raise SystemExit(int(failed))
