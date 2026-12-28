@@ -54,6 +54,8 @@ let
   };
 in
 {
+  imports = [ ./garden-learning.nix ];
+
   virtualisation.oci-containers = {
     backend = "docker";
     containers.${vampPostgresContainerName} = {
