@@ -4,6 +4,18 @@ let
   context7Cli = pkgs.callPackage ../../packages/context7-cli { };
   mermaidCheck = pkgs.callPackage ../../packages/mermaid-check { };
   fffPackages = fff.packages.${pkgs.stdenv.hostPlatform.system};
+  gardenCat = pkgs.writeShellApplication {
+    name = "garden-cat";
+    runtimeInputs = [ pkgs.bun pkgs.openssh ];
+    text = ''
+      script="''${GARDEN_DIR:-$HOME/digital-garden}/scripts/garden-cat.ts"
+      if [[ ! -f "$script" ]]; then
+        echo "garden-cat: $script not found. Set GARDEN_DIR to your digital-garden checkout." >&2
+        exit 1
+      fi
+      exec bun --no-install "$script" "$@"
+    '';
+  };
   playwrightCli = pkgs.callPackage ../../packages/playwright-cli { };
 in
 with pkgs; [
@@ -74,6 +86,7 @@ with pkgs; [
   nushell
   zsh-powerlevel10k
   notion-cat
+  gardenCat
 
   python3
   virtualenv
