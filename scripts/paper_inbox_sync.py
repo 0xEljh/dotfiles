@@ -7,7 +7,7 @@
 # ]
 # ///
 """Use a separate clone: digital-garden-deploy hard-resets the serving checkout.
-The deploy timer on sleeper-service publishes the push. Keep reactions verbatim.
+digital-garden-deploy.service publishes the push. Keep reactions verbatim.
 """
 
 import os

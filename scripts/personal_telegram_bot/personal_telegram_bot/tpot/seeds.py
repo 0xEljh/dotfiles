@@ -3,16 +3,11 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from typing import Iterable
 
-from ..db import StateDB
-from .client import Candidate
+from ..db import StateDB, _now
 from .topics import Topic
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _date_key(seed_date: date | str) -> str:
@@ -112,31 +107,6 @@ class SeedStore:
                 ),
             )
         return int(cursor.lastrowid)
-
-    def add_candidates(
-        self,
-        *,
-        seed_date: date | str,
-        topic: Topic,
-        candidates: Iterable[Candidate],
-        model_versions: dict,
-        created_at: str | None = None,
-    ) -> list[int]:
-        ids = []
-        for candidate in candidates:
-            ids.append(
-                self.add_seed(
-                    seed_date=seed_date,
-                    topic=topic.text,
-                    source=topic.source,
-                    provenance=topic.provenance,
-                    text=candidate.text,
-                    score=candidate.score,
-                    model_versions=model_versions,
-                    created_at=created_at,
-                )
-            )
-        return ids
 
     def add_grounded_batch(
         self,
@@ -267,19 +237,6 @@ class SeedStore:
             if current_status:
                 self.conn.execute("UPDATE tpot_seeds SET status = ? WHERE id = ?", (current_status, seed_id))
 
-    def mark_surfaced(
-        self,
-        seeds: Iterable[SeedRow],
-        *,
-        message_id: int,
-        digest: str,
-        at: str | None = None,
-    ) -> None:
-        for seed in seeds:
-            self.record_event(
-                seed.id, "surfaced", {"message_id": message_id, "digest": digest}, at=at
-            )
-
     def events_for_seed(self, seed_id: int) -> list[SeedEvent]:
         rows = self.conn.execute(
             "SELECT * FROM tpot_seed_events WHERE seed_id = ? ORDER BY id", (seed_id,)
@@ -309,62 +266,3 @@ class SeedStore:
             (cutoff.isoformat(),),
         ).fetchall()
         return {normalize_seed_text(row["text"]) for row in rows}
-
-    def select_standdown_seeds(self, seed_date: date | str, *, limit: int = 3) -> list[SeedRow]:
-        rows = self.conn.execute(
-            "SELECT * FROM tpot_seeds WHERE seed_date = ? AND status = 'proposed' ORDER BY id",
-            (_date_key(seed_date),),
-        ).fetchall()
-        seeds = [_row_to_seed(row) for row in rows]
-        return _select_diverse(seeds, limit=limit)
-
-    def select_morning_carryover(self, seed_date: date | str, *, limit: int = 3) -> list[SeedRow]:
-        rows = self.conn.execute(
-            """
-            SELECT * FROM tpot_seeds
-            WHERE seed_date = ? AND status IN ('proposed', 'surfaced')
-            ORDER BY id
-            """,
-            (_date_key(seed_date),),
-        ).fetchall()
-        return _select_diverse([_row_to_seed(row) for row in rows], limit=limit)
-
-
-def _score(seed: SeedRow) -> float:
-    return seed.score if seed.score is not None else float("-inf")
-
-
-def _select_diverse(seeds: list[SeedRow], *, limit: int) -> list[SeedRow]:
-    selected: list[SeedRow] = []
-    seen_topics: set[str] = set()
-    by_score = sorted(seeds, key=lambda seed: (_score(seed), -seed.id), reverse=True)
-    for seed in by_score:
-        if seed.topic in seen_topics:
-            continue
-        selected.append(seed)
-        seen_topics.add(seed.topic)
-        if len(selected) == limit:
-            return selected
-    selected_ids = {seed.id for seed in selected}
-    for seed in by_score:
-        if seed.id in selected_ids:
-            continue
-        selected.append(seed)
-        if len(selected) == limit:
-            break
-    return selected
-
-
-def build_reaction_keyboard(seeds: list[SeedRow]) -> dict | None:
-    if not seeds:
-        return None
-    rows = []
-    for index, seed in enumerate(seeds, start=1):
-        rows.append(
-            [
-                {"text": f"use {index}", "callback_data": f"tpot:used:{seed.id}"},
-                {"text": f"remix {index}", "callback_data": f"tpot:remix:{seed.id}"},
-                {"text": f"skip {index}", "callback_data": f"tpot:discarded:{seed.id}"},
-            ]
-        )
-    return {"inline_keyboard": rows}

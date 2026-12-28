@@ -47,14 +47,10 @@ def check_aw_freshness(
     )
 
 
-def _parse_since(raw: str) -> datetime:
-    return datetime.fromisoformat(raw.replace("Z", "+00:00"))
-
-
 def stale_aw_hours(existing_row, now: datetime) -> float | None:
     if not existing_row or existing_row["status"] != "fail":
         return None
-    since = _parse_since(existing_row["since"])
+    since = datetime.fromisoformat(existing_row["since"])
     if since.tzinfo is None and now.tzinfo is not None:
         since = since.replace(tzinfo=now.tzinfo)
     elif since.tzinfo is not None and now.tzinfo is None:

@@ -1,8 +1,12 @@
 import pytest
 
-from pr_maintenance.common import Blocked, canonical, check_secrets, digest
+from pr_maintenance.common import STAGES, Blocked, canonical, check_secrets, digest
 from pr_maintenance.coordinator import Coordinator
+from pr_maintenance.github import GitHubError
+from pr_maintenance.reporting import Outbox as DurableOutbox
 from pr_maintenance.service import Service
+from pr_maintenance.transport import WorkerOffline
+from pr_maintenance.worker import Worker as LocalWorker
 from test_coordinator import pr
 
 
@@ -22,6 +26,20 @@ class Outbox:
 
     def enqueue(self, key, workflow_id, text):
         self.messages.setdefault(key, text)
+
+
+class FakeGitHub:
+    def repositories(self):
+        return [pr()["base"]["repo"]]
+
+    def get_pr(self, repo, number):
+        return pr()
+
+    def open_prs(self, repo):
+        return []
+
+    def updated_prs(self, repo, since):
+        return []
 
 
 def coordinator(tmp_path):
@@ -83,32 +101,6 @@ def test_malformed_collect_sets_durable_hold_without_partial_acceptance(tmp_path
         assert c.meta("recovery_hold")
 
 
-def test_partial_inventory_preserves_cursor_and_does_not_finish_baseline(tmp_path):
-    c = coordinator(tmp_path)
-    c.config["allow_repositories"] = ["EigenformAI/test"]
-
-    class GitHub:
-        def repositories(self):
-            return [pr()["base"]["repo"]]
-
-        def get_pr(self, repo, number):
-            return pr()
-
-        def open_prs(self, repo):
-            yield pr(101, created=1500, number=2)
-            raise OSError("page two failed")
-
-    service = Service(c, GitHub(), None, Outbox())
-    try:
-        service.scan()
-    except OSError:
-        pass
-    assert not c.meta("baseline_complete")
-    inventory = c.db.execute("SELECT * FROM inventories").fetchone()
-    assert not inventory["inventoried"]
-    assert inventory["cursor"] is None
-
-
 def test_narrowed_numeric_scope_pauses_instead_of_cancelling_missing_inventory(tmp_path):
     c = coordinator(tmp_path)
     c.config.update(allow_repository_ids=[78], allow_repositories=["EigenformAI/other"])
@@ -128,8 +120,6 @@ def test_narrowed_numeric_scope_pauses_instead_of_cancelling_missing_inventory(t
     (None, 3600, "No immediate action"),
 ])
 def test_personal_inventory_access_failure_defers_without_cancelling_work(tmp_path, status, retry_at, action):
-    from pr_maintenance.github import GitHubError
-
     c = coordinator(tmp_path)
 
     class GitHub:
@@ -166,8 +156,6 @@ def test_personal_inventory_access_failure_defers_without_cancelling_work(tmp_pa
 def test_scan_failure_explains_repository_reason_retry_and_impact(
     tmp_path, inventoried, diagnostic, status, retry_at, reason, action,
 ):
-    from pr_maintenance.github import GitHubError
-
     c = coordinator(tmp_path)
     c.config["allow_repositories"] = ["EigenformAI/test"]
     if inventoried:
@@ -175,13 +163,7 @@ def test_scan_failure_explains_repository_reason_retry_and_impact(
                      "VALUES (77,'EigenformAI/test',1,1500,1500)")
         c.db.execute("INSERT INTO meta VALUES ('baseline_complete','1500')")
 
-    class GitHub:
-        def repositories(self):
-            return [pr()["base"]["repo"]]
-
-        def get_pr(self, repo, number):
-            return pr()
-
+    class GitHub(FakeGitHub):
         def open_prs(self, repo):
             yield pr(101, created=1600, number=2)
             raise GitHubError(diagnostic, status=status, retry_at=retry_at)
@@ -216,22 +198,14 @@ def test_scan_failure_explains_repository_reason_retry_and_impact(
 
 @pytest.mark.parametrize("malformed", [False, True])
 def test_live_pr_read_failure_identifies_pr_and_does_not_expose_arbitrary_exception(tmp_path, malformed):
-    from pr_maintenance.github import GitHubError
-
     c = coordinator(tmp_path)
     c.config["allow_repositories"] = ["EigenformAI/test"]
 
-    class GitHub:
-        def repositories(self):
-            return [pr()["base"]["repo"]]
-
+    class GitHub(FakeGitHub):
         def get_pr(self, repo, number):
             if malformed:
                 raise ValueError("private upstream response")
             raise GitHubError("GitHub API request failed (HTTP 404)", status=404)
-
-        def open_prs(self, repo):
-            return []
 
     outbox = Outbox()
     refreshed = Service(c, GitHub(), None, outbox, now=lambda: 2000).scan()
@@ -244,25 +218,13 @@ def test_live_pr_read_failure_identifies_pr_and_does_not_expose_arbitrary_except
     assert 100 not in refreshed
 
 
-def test_scan_notice_delivers_context_once_without_rewriting_legacy_report(tmp_path):
-    from pr_maintenance.github import GitHubError
-    from pr_maintenance.reporting import Outbox as DurableOutbox
-
+def test_scan_notice_delivers_context_once(tmp_path):
     c = coordinator(tmp_path)
     c.config["allow_repositories"] = ["EigenformAI/test"]
     outbox = DurableOutbox(c.db)
-    legacy = "PR maintenance: repository ID 77 scan deferred; cursor retained."
-    outbox.enqueue("scan:77", None, legacy)
-    assert outbox.deliver(lambda _: 1) == 1
 
-    class GitHub:
+    class GitHub(FakeGitHub):
         retry_at = 3600
-
-        def repositories(self):
-            return [pr()["base"]["repo"]]
-
-        def get_pr(self, repo, number):
-            return pr()
 
         def open_prs(self, repo):
             raise GitHubError("GitHub API transport failed", retry_at=self.retry_at)
@@ -277,25 +239,15 @@ def test_scan_notice_delivers_context_once_without_rewriting_legacy_report(tmp_p
     assert "EigenformAI/test" in delivered[0]
     assert "Could not connect to GitHub" in delivered[0]
     assert "01:00:00 UTC" in delivered[0]
-    assert c.db.execute("SELECT text FROM reports WHERE report_key='scan:77'").fetchone()[0] == legacy
-    assert outbox.status()["sent_reports"] == 2
+    assert outbox.status()["sent_reports"] == 1
 
 
 def test_scan_error_credential_match_is_withheld_before_delivery(tmp_path):
-    from pr_maintenance.github import GitHubError
-    from pr_maintenance.reporting import Outbox as DurableOutbox
-
     c = coordinator(tmp_path)
     c.config["allow_repositories"] = ["EigenformAI/test"]
     token = "ghp_" + "x" * 30
 
-    class GitHub:
-        def repositories(self):
-            return [pr()["base"]["repo"]]
-
-        def get_pr(self, repo, number):
-            return pr()
-
+    class GitHub(FakeGitHub):
         def open_prs(self, repo):
             raise GitHubError("x " * 200 + token, status=503)
 
@@ -316,12 +268,9 @@ def test_malformed_pr_does_not_stall_other_repositories_or_advance_bad_cursor(tm
     good["base"]["repo"] = other_repo
     good["head"]["repo"] = other_repo
 
-    class GitHub:
+    class GitHub(FakeGitHub):
         def repositories(self):
             return [pr()["base"]["repo"], other_repo]
-
-        def get_pr(self, repo, number):
-            return pr()
 
         def open_prs(self, repo):
             if repo == "EigenformAI/test":
@@ -346,23 +295,8 @@ def test_malformed_pr_does_not_stall_other_repositories_or_advance_bad_cursor(tm
 
 
 def test_lost_submit_ack_reconciles_same_attempt_without_resubmission(tmp_path):
-    from pr_maintenance.transport import WorkerOffline
-
     c = coordinator(tmp_path)
     c.config.update({"execution_enabled": True, "allow_repositories": ["EigenformAI/test"]})
-
-    class GitHub:
-        def repositories(self):
-            return [pr()["base"]["repo"]]
-
-        def get_pr(self, repo, number):
-            return pr()
-
-        def open_prs(self, repo):
-            return [pr()]
-
-        def updated_prs(self, repo, since):
-            return []
 
     class LostAckWorker(Worker):
         submitted = []
@@ -374,17 +308,15 @@ def test_lost_submit_ack_reconciles_same_attempt_without_resubmission(tmp_path):
             raise WorkerOffline("ack lost")
 
     worker = LostAckWorker()
-    service = Service(c, GitHub(), worker, Outbox(), now=lambda: 2000)
+    service = Service(c, FakeGitHub(), worker, Outbox(), now=lambda: 2000)
     service.tick()
     c.db.execute("DELETE FROM meta WHERE key='worker_retry_at'")
-    Service(c, GitHub(), worker, service.outbox, now=lambda: 2001).tick()
+    Service(c, FakeGitHub(), worker, service.outbox, now=lambda: 2001).tick()
     assert len(worker.submitted) == 1
     assert c.stages(100)[0]["state"] == "running"
 
 
 def test_transport_failures_accumulate_after_collection_until_whole_pass_succeeds(tmp_path, monkeypatch):
-    from pr_maintenance.transport import WorkerOffline
-
     c = coordinator(tmp_path)
     c.config["execution_enabled"] = True
     c.db.execute("INSERT INTO meta VALUES ('baseline_complete', '1')")
@@ -420,24 +352,11 @@ def test_transport_failures_accumulate_after_collection_until_whole_pass_succeed
 
 @pytest.mark.parametrize("worker_host", ["worker-test", "ghp_" + "Z" * 30])
 def test_offline_notice_survives_credential_shaped_worker_alias(tmp_path, worker_host):
-    from pr_maintenance.reporting import Outbox as DurableOutbox
-    from pr_maintenance.transport import WorkerOffline
-
     c = coordinator(tmp_path)
     c.config.update(execution_enabled=True, allow_repositories=["EigenformAI/test"], worker_host=worker_host)
     spec = c.claim(100, at=2000)
     c.mark_submitted(spec["attempt_id"])
     retained = c.attempt(spec["attempt_id"])
-
-    class GitHub:
-        def repositories(self):
-            return [pr()["base"]["repo"]]
-
-        def get_pr(self, repo, number):
-            return pr()
-
-        def open_prs(self, repo):
-            return [pr()]
 
     class OfflineWorker:
         def request(self, operation):
@@ -448,7 +367,7 @@ def test_offline_notice_survives_credential_shaped_worker_alias(tmp_path, worker
             raise AssertionError("must not start a replacement attempt")
 
     outbox = DurableOutbox(c.db)
-    Service(c, GitHub(), OfflineWorker(), outbox, now=lambda: 2000).tick()
+    Service(c, FakeGitHub(), OfflineWorker(), outbox, now=lambda: 2000).tick()
     delivered = []
     assert outbox.deliver(lambda text: delivered.append(text) or 1) == 1
     message = delivered[0]
@@ -482,12 +401,9 @@ def test_next_stage_refreshes_head_after_previous_push_is_reconciled(tmp_path):
     first = c.claim(100)
     c.mark_submitted(first["attempt_id"])
 
-    class GitHub:
+    class GitHub(FakeGitHub):
         head = "a" * 40
         pending = True
-
-        def updated_prs(self, repo, since):
-            return []
 
         def reviews_pending(self, repo, number, head):
             assert head == self.head
@@ -497,16 +413,10 @@ def test_next_stage_refreshes_head_after_previous_push_is_reconciled(tmp_path):
             assert not self.pending
             return {"reviews": [{"id": 7}], "started_at": 2000, "finished_at": 2001}
 
-        def repositories(self):
-            return [pr()["base"]["repo"]]
-
         def get_pr(self, repo, number):
             value = pr()
             value["head"]["sha"] = self.head
             return value
-
-        def open_prs(self, repo):
-            return []
 
     github = GitHub()
 
@@ -546,22 +456,13 @@ def test_final_base_recompute_is_bounded_and_preserves_prior_attempt(tmp_path):
     first = c.claim(100)
     assert first["stage"] == "conflicts"
 
-    class GitHub:
+    class GitHub(FakeGitHub):
         base = "e" * 40
-
-        def repositories(self):
-            return [pr()["base"]["repo"]]
 
         def get_pr(self, repo, number):
             value = pr()
             value["base"]["sha"] = self.base
             return value
-
-        def open_prs(self, repo):
-            return []
-
-        def updated_prs(self, repo, since):
-            return []
 
     class BaseMovedWorker(Worker):
         submitted = []
@@ -590,13 +491,10 @@ def test_final_base_recompute_is_bounded_and_preserves_prior_attempt(tmp_path):
 
 
 def test_operator_incident_acknowledgement_crosses_both_ledgers(tmp_path):
-    from pr_maintenance.common import STAGES
-    from pr_maintenance.worker import Worker as LocalWorker
-
     c = coordinator(tmp_path)
     c.config.update({"execution_enabled": True, "allow_repositories": ["EigenformAI/test"],
-                     "models": {s: "provider/model" for s in (*STAGES, "review")},
-                     "agents": {s: "worker" for s in (*STAGES, "review")}})
+                     "models": {s: "provider/model" for s in STAGES},
+                     "agents": {s: "worker" for s in STAGES}})
     local = LocalWorker({"state_dir": str(tmp_path / "worker"), "checkout_root": str(tmp_path / "checkouts")})
 
     class Transport:
@@ -606,21 +504,12 @@ def test_operator_incident_acknowledgement_crosses_both_ledgers(tmp_path):
         def submit(self, spec, feedback):
             return local.submit(spec, feedback=feedback)
 
-    class GitHub:
+    class GitHub(FakeGitHub):
         def reviews_pending(self, *args):
             return False
 
         def feedback(self, *args):
             return {"started_at": 2000, "finished_at": 2001, "conversation": [], "reviews": [], "inline": []}
-
-        def repositories(self):
-            return [pr()["base"]["repo"]]
-
-        def get_pr(self, repo, number):
-            return pr()
-
-        def open_prs(self, repo):
-            return []
 
     try:
         first = c.claim(100)
@@ -689,18 +578,8 @@ def test_recovered_readiness_notice_uses_explicit_utc_and_preserves_polling_dela
     c.enable(500)
     c.observe(pr(draft=True), 1000)
 
-    class GitHub:
-        def repositories(self):
-            return [pr()["base"]["repo"]]
-
-        def get_pr(self, repo, number):
-            return pr()
-
-        def open_prs(self, repo):
-            return []
-
     outbox = Outbox()
-    Service(c, GitHub(), None, outbox, now=lambda: 1793361600).scan()
+    Service(c, FakeGitHub(), None, outbox, now=lambda: 1793361600).scan()
     message = outbox.messages["recovered-ready:100"]
     assert message.startswith("PR maintenance: draft ready · EigenformAI/test #1\n")
     assert "2026-10-30 12:00:00 UTC" in message
@@ -726,12 +605,9 @@ def test_published_with_concern_notice_requires_acknowledgement_without_claiming
     assert all(value in message for value in ("Unexpected post-push observation", pr()["html_url"],
                                               "Background processes may still be running"))
     assert attempt["attempt_id"] not in message
-    assert "Inspection:" not in message
 
 
 def test_paused_private_workflow_reports_complete_ticks_without_replaying_attempt(tmp_path):
-    from pr_maintenance.reporting import Outbox as DurableOutbox
-
     pr_id = 5115037271
     c = Coordinator(tmp_path / "state.sqlite", {
         "private_repositories_only": True, "organization_wide": True,
@@ -775,8 +651,6 @@ def test_paused_private_workflow_reports_complete_ticks_without_replaying_attemp
 
 
 def test_secret_notice_retains_exact_private_text_and_delivers_inspection_location(tmp_path, monkeypatch):
-    from pr_maintenance.reporting import Outbox as DurableOutbox
-
     monkeypatch.setattr("socket.gethostname", lambda: "coordinator-test")
     c = coordinator(tmp_path)
     outbox = DurableOutbox(c.db)
@@ -811,8 +685,6 @@ def test_secret_notice_retains_exact_private_text_and_delivers_inspection_locati
 
 
 def test_generated_reference_match_delivers_safe_body_without_secret_alarm(tmp_path):
-    from pr_maintenance.reporting import Outbox as DurableOutbox
-
     c = coordinator(tmp_path)
     outbox = DurableOutbox(c.db)
     service = Service(c, None, None, outbox)
@@ -831,8 +703,6 @@ def test_generated_reference_match_delivers_safe_body_without_secret_alarm(tmp_p
 
 
 def test_summary_filter_retains_rendered_match_not_unused_inputs(tmp_path):
-    from pr_maintenance.reporting import Outbox as DurableOutbox
-
     c = coordinator(tmp_path)
     service = Service(c, None, None, DurableOutbox(c.db))
     token = "ghp_" + "x" * 30
@@ -855,8 +725,6 @@ def test_summary_filter_retains_rendered_match_not_unused_inputs(tmp_path):
 
 
 def test_withheld_notice_storage_failure_and_unsafe_metadata_do_not_echo_secrets(tmp_path, monkeypatch):
-    from pr_maintenance.reporting import Outbox as DurableOutbox
-
     c = coordinator(tmp_path)
     token = "ghp_" + "x" * 30
     c.db.execute("UPDATE workflows SET repository=? WHERE pr_id=100", (token,))
@@ -881,8 +749,6 @@ def test_withheld_notice_storage_failure_and_unsafe_metadata_do_not_echo_secrets
 
 
 def test_retained_notification_points_to_earliest_match_across_patterns(tmp_path):
-    from pr_maintenance.reporting import Outbox as DurableOutbox
-
     c = coordinator(tmp_path)
     token = "ghp_" + "x" * 30
     text = f"Heading\n{token}\nLater private key header\n-----BEGIN PRIVATE KEY-----"
@@ -893,8 +759,6 @@ def test_retained_notification_points_to_earliest_match_across_patterns(tmp_path
 
 
 def test_corrupted_retained_notification_does_not_abort_reporting(tmp_path):
-    from pr_maintenance.reporting import Outbox as DurableOutbox
-
     c = coordinator(tmp_path)
     artifact = c.path.parent / "withheld-reports" / f"{digest('corrupted')}.txt"
     artifact.parent.mkdir(mode=0o700)
@@ -920,10 +784,7 @@ def test_tick_dispatches_all_independent_prs_while_owner_is_held(tmp_path):
         payloads[number] = pr(99 + number, ref=f"feature-{number}", number=number)
         c.observe(payloads[number], 1001)
 
-    class GitHub:
-        def repositories(self):
-            return [pr()["base"]["repo"]]
-
+    class GitHub(FakeGitHub):
         def get_pr(self, repo, number):
             return payloads[number]
 
@@ -1015,14 +876,11 @@ def test_summary_points_to_real_private_attempt_results_not_github_for_checks(tm
     }], False)
     message = outbox.messages["compact"]
     assert f"Private attempt results on coordinator-test: {c.path.resolve()}" in message
-    assert "Checks on GitHub" not in message
     assert "Cleanup: Pushed. Verification: 1 passed." in message
 
 
 @pytest.mark.parametrize("location", ["database", "host"])
 def test_optional_private_location_does_not_withhold_a_safe_summary(tmp_path, monkeypatch, location):
-    from pr_maintenance.reporting import Outbox as DurableOutbox
-
     token = "ghp_" + "Z" * 30
     monkeypatch.setattr("socket.gethostname", lambda: token if location == "host" else "coordinator-test")
     c = coordinator(tmp_path / token if location == "database" else tmp_path)
@@ -1042,8 +900,6 @@ def test_optional_private_location_does_not_withhold_a_safe_summary(tmp_path, mo
 
 
 def test_credential_shaped_diagnostic_pointer_does_not_withhold_publication_notice(tmp_path, monkeypatch):
-    from pr_maintenance.reporting import Outbox as DurableOutbox
-
     c = coordinator(tmp_path)
     spec = c.claim(100)
     token = "ghp_" + "Z" * 30

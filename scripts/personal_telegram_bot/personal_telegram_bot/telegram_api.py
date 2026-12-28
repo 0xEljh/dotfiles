@@ -158,7 +158,6 @@ def send_message(
     chat_id: int,
     text: str,
     parse_mode: str | None = None,
-    reply_markup: dict | None = None,
 ) -> int:
     """With parse_mode set, callers must escape dynamic content."""
     payload: dict = {
@@ -168,8 +167,6 @@ def send_message(
     }
     if parse_mode:
         payload["parse_mode"] = parse_mode
-    if reply_markup:
-        payload["reply_markup"] = reply_markup
     resp = httpx.post(
         f"https://api.telegram.org/bot{token}/sendMessage",
         json=payload,

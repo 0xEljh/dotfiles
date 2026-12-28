@@ -7,10 +7,6 @@ let
   user = "elijah";
   certName = "nix-codesign";
 
-  capitalize = s:
-    (lib.toUpper (builtins.substring 0 1 s)) +
-    (builtins.substring 1 (builtins.stringLength s - 1) s);
-
   accessibilityApps = [
     { name = "yabai"; pkg = pkgs.yabai; identifier = "com.koekeishiya.yabai"; }
     { name = "skhd";  pkg = pkgs.skhd;  identifier = "com.koekeishiya.skhd"; }
@@ -26,7 +22,7 @@ let
       <key>CFBundleIdentifier</key>
       <string>${identifier}</string>
       <key>CFBundleName</key>
-      <string>${capitalize name}</string>
+      <string>${lib.toSentenceCase name}</string>
       <key>CFBundlePackageType</key>
       <string>APPL</string>
       <key>LSUIElement</key>
@@ -36,7 +32,7 @@ let
   '';
 
   setupAccessibilityApp = { name, pkg, identifier }: let
-    appName = capitalize name;
+    appName = lib.toSentenceCase name;
     appPath = "/Applications/${appName}.app";
     binPath = "${appPath}/Contents/MacOS/${name}";
     plist = mkInfoPlist { inherit name identifier; };

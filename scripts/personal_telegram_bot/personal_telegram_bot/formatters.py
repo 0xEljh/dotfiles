@@ -10,7 +10,6 @@ from .providers.health import CheckResult, Transition
 from .providers.notion_todos import Task
 from .providers.tailscale import DeviceKeyExpiry
 from .providers.sleep import SleepSummary, duration_hm
-from .tpot.seeds import SeedRow
 
 MAX_TASKS_PER_SECTION = 15
 PREVIEW_ITEMS = 3
@@ -18,9 +17,9 @@ MESSAGE_BUDGET = 3900
 HEALTH_DETAILS_COMMAND = "uv run botctl send health --force --dry-run"
 
 
-def _fits_message(text: str, *, reserve: int = 0) -> bool:
+def _fits_message(text: str) -> bool:
     # Count markup too, so the sender's raw slice cannot cut a tag or entity.
-    return len(text.encode("utf-16-le")) // 2 <= MESSAGE_BUDGET - reserve
+    return len(text.encode("utf-16-le")) // 2 <= MESSAGE_BUDGET
 
 
 def _plain_list(header: str, items: list[str], details: str, *, footer: str = "", compact: bool = True) -> str:
@@ -75,33 +74,24 @@ def _task_block(header: str, tasks: list[Task], render, *, total: int | None = N
     return "\n".join(lines)
 
 
-def format_sleep_line(sleep: SleepSummary) -> str:
-    window = f"{sleep.start:%H:%M}–{sleep.end:%H:%M}"
-    return f"Slept {duration_hm(sleep.duration_seconds)} ({window})"
-
-
 def format_morning_digest(
     overdue: list[Task],
     due_today: list[Task],
     today: date,
     sleep: SleepSummary | None = None,
     board_url: str | None = None,
-    post_seeds: list[SeedRow] | None = None,
 ) -> str:
     today_limit = min(len(due_today), MAX_TASKS_PER_SECTION)
     overdue_limit = min(len(overdue), MAX_TASKS_PER_SECTION)
-    seed_limit = len(post_seeds or [])
     while True:
         text = _morning_digest(
-            overdue, due_today, today, sleep, board_url, post_seeds,
-            today_limit, overdue_limit, seed_limit,
+            overdue, due_today, today, sleep, board_url,
+            today_limit, overdue_limit,
         )
         if _fits_message(text):
             return text
         # Remove complete items, not characters in HTML tags or URLs.
-        if seed_limit:
-            seed_limit -= 1
-        elif overdue_limit:
+        if overdue_limit:
             overdue_limit -= 1
         elif today_limit:
             today_limit -= 1
@@ -109,8 +99,8 @@ def format_morning_digest(
             board_url = None
 
 
-def _morning_digest(overdue, due_today, today, sleep, board_url, post_seeds,
-                    today_limit, overdue_limit, seed_limit) -> str:
+def _morning_digest(overdue, due_today, today, sleep, board_url,
+                    today_limit, overdue_limit) -> str:
     counts = []
     if due_today:
         counts.append(f"{len(due_today)} due today")
@@ -142,11 +132,6 @@ def _morning_digest(overdue, due_today, today, sleep, board_url, post_seeds,
                 if len(overdue) > shown:
                     details.append(_task_block("More overdue", overdue[shown:overdue_limit], lambda t: _overdue_line(t, today), total=len(overdue) - shown))
 
-    if post_seeds:
-        details.append(_seed_block("Post ideas", post_seeds[:seed_limit]))
-        if len(post_seeds) > seed_limit:
-            details.append(f"{len(post_seeds) - seed_limit} more post ideas omitted")
-
     if details:
         blocks.append("<blockquote expandable>" + "\n\n".join(details) + "</blockquote>")
 
@@ -164,37 +149,11 @@ def _morning_digest(overdue, due_today, today, sleep, board_url, post_seeds,
 def format_standdown(
     target_date: date,
     link_url: str | None = None,
-    post_seeds: list[SeedRow] | None = None,
 ) -> str:
     blocks = [f"<b>Standdown · {target_date:%a %d %b}</b>"]
     if link_url:
         blocks.append(f'<a href="{html.escape(link_url, quote=True)}">Review your day</a>')
-    if post_seeds:
-        seed_limit = len(post_seeds)
-        while seed_limit:
-            detail = "<blockquote expandable>" + _seed_block("Post ideas", post_seeds[:seed_limit]) + "</blockquote>"
-            if _fits_message("\n\n".join(blocks + [detail]), reserve=60):
-                blocks.append(detail)
-                break
-            seed_limit -= 1
-        if seed_limit < len(post_seeds):
-            blocks.append(f"{len(post_seeds) - seed_limit} more post ideas omitted")
     return "\n\n".join(blocks)
-
-
-def _seed_block(header: str, seeds: list[SeedRow]) -> str:
-    lines = [f"<b>{header}</b>"]
-    for seed in seeds:
-        suffix = []
-        if seed.provenance:
-            suffix.append(seed.provenance)
-        if seed.score is not None:
-            suffix.append(f"score {seed.score:.2f}")
-        line = f"• {html.escape(seed.text, quote=False)}"
-        if suffix:
-            line += "\n  <i>" + html.escape(" · ".join(suffix), quote=False) + "</i>"
-        lines.append(line)
-    return "\n".join(lines)
 
 
 def format_papers(

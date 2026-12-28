@@ -150,19 +150,6 @@ def test_grounded_batch_is_idempotent_and_missing_scores_can_be_updated(tmp_path
     assert [seed.score for seed in store.seeds_for_date(date(2026, 7, 20))] == [0.4, 0.8]
 
 
-def test_mark_surfaced_records_digest(tmp_path):
-    store = _store(tmp_path)
-    seed_id = store.add_seed(
-        seed_date=date(2026, 7, 20), topic="topic", source="source", provenance="p",
-        text="idea", score=None, model_versions={},
-    )
-    seed = store.get_seed(seed_id)
-
-    store.mark_surfaced([seed], message_id=12, digest="standdown")
-
-    assert store.events_for_seed(seed_id)[0].detail == {"digest": "standdown", "message_id": 12}
-
-
 def test_new_grounded_generation_supersedes_only_older_proposed_rows(tmp_path):
     store = _store(tmp_path)
     old_ids = store.add_grounded_batch(

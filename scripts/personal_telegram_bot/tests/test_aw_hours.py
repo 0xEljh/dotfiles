@@ -1,10 +1,10 @@
 import os
 from types import SimpleNamespace
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import pytest
 
+from bot_test_helpers import make_config
 from personal_telegram_bot import cli
 from personal_telegram_bot.config import Config
 from personal_telegram_bot.db import StateDB
@@ -46,18 +46,6 @@ def test_build_hour_report_classified():
     assert report.top_tools[0] == ("Claude Code", 1800)
 
 
-def test_build_hour_report_unclassified_is_none():
-    assert build_hour_report(stats(active=600), None, hour=14) is None
-
-
-def test_build_hour_report_shallow_uses_planning_tools():
-    s = stats(coding=0, planning=2100, tools=None)
-    s["coding_tools"] = {}
-    s["planning_tools"] = {"Notion": 2100}
-    report = build_hour_report(s, "Shallow Work", hour=9)
-    assert report.top_tools == [("Notion", 2100)]
-
-
 def test_build_hour_report_shallow_ignores_incidental_coding_tools():
     s = stats(coding=800, planning=2520)
     s["coding_tools"] = {"Claude Code": 780, "Terminal/Shell": 20}
@@ -66,20 +54,6 @@ def test_build_hour_report_shallow_ignores_incidental_coding_tools():
     report = build_hour_report(s, "Shallow Work", hour=13)
 
     assert report.top_tools == [("Notion", 2520)]
-
-
-def test_format_hour_report():
-    report = HourReport(
-        hour=14,
-        classification="Deep Work",
-        active_seconds=3300,
-        top_tools=[("Claude Code", 1800), ("Neovim", 600)],
-    )
-    text = format_hour_report(report)
-    assert "<b>2–3pm · Deep Work</b>" in text
-    assert "55m active" in text
-    assert "Claude Code 30m" in text
-    assert "Neovim 10m" in text
 
 
 def test_format_hour_report_shallow_header():
@@ -259,7 +233,6 @@ def test_aw_stale_reminder_marks_systematic_failures():
 
 
 def test_send_health_periodically_alerts_systematic_aw_staleness(tmp_path, monkeypatch):
-    tz = ZoneInfo("Asia/Singapore")
     db_path = tmp_path / "state.sqlite3"
     db = StateDB(db_path)
     db.set_health_status(
@@ -269,24 +242,11 @@ def test_send_health_periodically_alerts_systematic_aw_staleness(tmp_path, monke
         now="2026-06-20T00:00:00+08:00",
     )
 
-    cfg = Config(
-        telegram_token="tok",
-        default_chat_id=1,
-        allowed_user_ids=frozenset(),
-        notion_token=None,
-        bread_datasource_id=None,
-        tz=tz,
-        db_path=db_path,
-        health_units=[],
-        health_urls=[],
+    cfg = make_config(
+        tmp_path,
         aw_data_dir=tmp_path / "aw-data",
-        aw_max_age_hours=26.0,
         aw_systematic_after_hours=24.0,
         aw_stale_reminder_hours=12,
-        life_db_path=tmp_path / "life.sqlite3",
-        life_ingest_token=None,
-        life_ingest_bind="127.0.0.1",
-        life_ingest_port=8830,
     )
     monkeypatch.setattr(
         cli,

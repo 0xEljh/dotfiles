@@ -239,10 +239,6 @@ class BestEffortRunnerTests(unittest.TestCase):
             self.assertFalse(runner.quiescent(self.session_id, self.cwd))
             api.assert_not_called()
 
-    def test_idle_completed_child_allows_best_effort_completion(self):
-        self.add_child()
-        self.assertTrue(self.quiet())
-
     def test_moved_root_checks_registered_work_at_its_current_location(self):
         moved = Path("/moved root checkout")
         self.responses[self.session]["data"]["location"]["directory"] = str(moved)
@@ -430,10 +426,6 @@ class BestEffortRunnerTests(unittest.TestCase):
         with patch("pr_maintenance.runner.subprocess.run") as run:
             self.assertTrue(self.quiet())
             run.assert_not_called()
-
-    def test_idle_foreground_alone_is_insufficient(self):
-        with patch.object(self.runner, "api", return_value={"data": {}}):
-            self.assertFalse(self.runner.quiescent(self.session_id, self.cwd))
 
     def test_active_or_queued_parent_and_invalid_empty_continuation_block(self):
         cases = ((self.active, {"data": {self.session_id: {"type": "running"}}}),

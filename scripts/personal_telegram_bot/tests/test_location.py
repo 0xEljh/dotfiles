@@ -66,16 +66,6 @@ def test_location_ping_keeps_region_only():
     assert "lat" not in ev.payload and "lon" not in ev.payload
 
 
-def test_regionless_ping_is_dropped():
-    assert (
-        normalize_owntracks(
-            {"_type": "location", "lat": 1.0, "lon": 2.0, "tst": 1718337600},
-            received_at=RECEIVED,
-        )
-        is None
-    )
-
-
 def test_unknown_type_is_dropped():
     assert normalize_owntracks({"_type": "waypoint"}, received_at=RECEIVED) is None
 

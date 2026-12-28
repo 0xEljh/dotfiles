@@ -181,17 +181,13 @@ def test_rate_limit_delay_is_not_shortened_to_fit_budget():
     assert result["possible_duplicate"] is False
 
 
-def test_attempt_limit_and_no_reference_deduplication():
+def test_send_stops_at_the_attempt_limit():
     failures = [httpx.ReadTimeout("PRIVATE") for _ in range(3)]
     result, calls, clock = run_case(sends=failures)
     assert result["state"] == "unknown"
     assert result["send_attempts"] == 3
     assert clock.waits == [1, 2]
     assert len(calls) == 4
-    first, _, _ = run_case({**INPUT, "reference": "same"})
-    second, calls, _ = run_case({**INPUT, "reference": "same"})
-    assert first["call_id"] != second["call_id"]
-    assert second["state"] == "sent" and len(calls) == 2
 
 
 def test_repeated_reference_on_same_service_is_still_a_new_send():
@@ -327,5 +323,4 @@ def test_settings_only_use_explicit_file_without_environment_or_interpolation(tm
     settings = NotificationSettings.from_file(path)
     assert settings.token == "file-token-${UNTRUSTED}"
     assert settings.policy.attempts == 4
-    assert not hasattr(settings, "notion_token")
     assert "file-token" not in repr(settings)

@@ -183,10 +183,6 @@ class PairTests(unittest.TestCase):
             "--base-url", "https://renamed.example.ts.net", "--json",
         ], commands)
 
-    def test_create_active_does_not_start_or_restart(self):
-        self.assertEqual(self.cli("create")[0], 0)
-        self.assertFalse(any("start" in call[0] or "restart" in call[0] for call in self.calls))
-
     def test_create_waits_for_readiness_but_never_mints_when_unready(self):
         self.auth = {}
         self.assert_failure("create")

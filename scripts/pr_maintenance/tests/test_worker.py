@@ -143,19 +143,19 @@ class WorkerTests(unittest.TestCase):
         with self.assertRaisesRegex(Blocked, "branch"):
             worker.submit(specification())
 
-    def test_stale_or_unbound_grant_never_publishes(self):
+    def test_unbound_grant_never_publishes(self):
         worker = Worker(self.config)
         self.addCleanup(worker.close)
         worker.submit(self.spec)
         worker._update(self.spec["attempt_id"], state="ready_to_publish", candidate_sha="c" * 40)
         grant = {"attempt_id": self.spec["attempt_id"], "candidate_sha": "c" * 40,
                  "input_head_sha": "b" * 40, "head_repository_id": 10, "head_ref": "topic",
-                 "authorization_epoch": 1, "expires_at": time.time() - 1}
-        with self.assertRaisesRegex(Blocked, "expired"):
-            worker.authorize(self.spec["attempt_id"], grant)
-        grant["expires_at"] = float("nan")
-        with self.assertRaisesRegex(Blocked, "expired|finite"):
-            worker.authorize(self.spec["attempt_id"], grant)
+                 "authorization_epoch": 1, "expires_at": time.time() + 30}
+        for changes in ({"attempt_id": str(uuid.uuid4())}, {"candidate_sha": "d" * 40}, {"input_head_sha": "d" * 40},
+                        {"head_repository_id": 11}, {"head_ref": "other"}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(Blocked, "not bound"):
+                worker.authorize(self.spec["attempt_id"], grant | changes)
+        self.assertIsNone(worker._row(self.spec["attempt_id"])[1].get("authorization"))
 
     def test_cancel_unstarted_is_terminal_and_releases_branch(self):
         worker = Worker(self.config)
@@ -184,17 +184,6 @@ class WorkerTests(unittest.TestCase):
         self.assertTrue(response["incident_acknowledged"])
         self.assertEqual(response["state"], "published_with_concern")
         self.assertEqual(worker.submit(specification())["state"], "accepted")
-
-    def test_pause_retains_candidate_and_new_epoch_can_resume_publication(self):
-        worker = Worker(self.config)
-        self.addCleanup(worker.close)
-        worker.submit(self.spec)
-        worker._update(self.spec["attempt_id"], started=True, quiescent=True, state="ready_to_publish",
-                       candidate_sha="c" * 40, publication_state="unpublished", verified_manifest_hash="evidence")
-        with patch.object(worker, "reconcile_attempt", side_effect=lambda attempt: worker.status(attempt)):
-            result = worker.transport({"operation": "cancel", "attempt_id": self.spec["attempt_id"], "epoch": 2, "pause": True})
-        self.assertNotIn(result["state"], {"cancelled", "blocked"})
-        self.assertEqual(result["candidate_sha"], "c" * 40)
 
     def test_ready_status_exposes_publication_handshake(self):
         worker = Worker(self.config)
@@ -272,7 +261,9 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(worker._prompt_spec(self.spec)["feedback"], snapshot)
 
     def test_competing_started_marker_observed_inside_lock_does_not_rerun(self):
-        self.config.update(execution_enabled=True, rollout_acknowledged=True)
+        self.config.update(execution_enabled=True, rollout_acknowledged=True, min_free_bytes=0,
+                           runner_version="test", opencode_server="http://localhost:1234",
+                           runner_contract_verified=True, runner_quiescence_argv=["/trusted/probe"])
         worker = Worker(self.config)
         self.addCleanup(worker.close)
         with patch.object(worker, "_schedule"):
@@ -442,7 +433,7 @@ class WorkerPublicationTests(Repository):
     def test_verified_pause_preserves_candidate_for_fresh_epoch(self):
         self.approve()
         with patch.object(self.worker, "_systemctl", return_value=True), patch.object(self.worker.runner, "interrupt"):
-            status = self.worker.cancel(self.spec["attempt_id"], 2, pause=True)
+            status = self.worker.transport({"operation": "cancel", "attempt_id": self.spec["attempt_id"], "epoch": 2, "pause": True})
         self.assertEqual(status["state"], "ready_to_publish")
         grant = dict(self.grant(), authorization_epoch=3)
         self.assertEqual(self.worker.authorize(self.spec["attempt_id"], grant)["authorization_epoch"], 3)

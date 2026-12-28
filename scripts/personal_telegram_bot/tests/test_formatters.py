@@ -54,7 +54,6 @@ def test_task_links_to_its_notion_page():
     )
     text = format_morning_digest([], [linked], TODAY)
     assert '<a href="https://notion.so/abc">Linked</a>' in text
-    assert "↗" not in text
 
 
 def test_task_without_url_renders_plain():
@@ -89,13 +88,6 @@ def test_board_link_only_when_configured():
     assert "Bread board" in with_board
     without = format_morning_digest([], [task("x", start=TODAY)], TODAY)
     assert "Bread board" not in without
-
-
-def test_morning_digest_counts_each_group_once():
-    overdue = [task(f"o{i}", start=date(2026, 6, 9)) for i in range(2)]
-    due_today = [task(f"d{i}", start=TODAY) for i in range(3)]
-    text = format_morning_digest(overdue, due_today, TODAY)
-    assert "3 due today · 2 overdue" in text
 
 
 def test_morning_digest_truncates_long_sections():

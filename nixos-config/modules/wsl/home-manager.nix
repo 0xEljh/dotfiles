@@ -2,7 +2,6 @@
 
 let
   user = "elijah";
-  xdg_configHome = "/home/${user}/.config";
   shared-programs = import ../shared/home-manager.nix { inherit config pkgs lib; };
   shared-files = import ../shared/files.nix { inherit config pkgs; };
   windowsSshDir = "/mnt/c/Users/elija/.ssh";
@@ -13,16 +12,6 @@ let
     pkgs.rsync
     pkgs.uv
   ];
-
-  git-wsl-config = {
-    enable = true;
-    settings = {
-      user.name = "0xEljh";
-      user.email = "elijah@0xeljh.com";
-      credential.helper = "${pkgs.gh}/bin/gh auth git-credential";
-      url."https://github.com/".insteadOf = "git@github.com:";
-    };
-  };
 in
 {
   imports = [
@@ -91,7 +80,7 @@ in
   };
 
   programs = lib.recursiveUpdate shared-programs {
-    git = git-wsl-config;
+    git.settings.url."https://github.com/".insteadOf = "git@github.com:";
 
     # `, jless data.json` runs anything in nixpkgs without installing it,
     # against the prebuilt index (no local nix-index build). Do not also add

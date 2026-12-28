@@ -244,37 +244,26 @@ def aggregate_day_data(day_data: dict, phone_hours: dict | None = None) -> dict:
 
 
 def merge_aggregates(aggregates: list[dict]) -> dict:
-    merged = {
-        "dev_tools": defaultdict(float),
-        "ai_chats": defaultdict(float),
-        "planning_apps": defaultdict(float),
-        "top_apps": defaultdict(float),
-        "totals": {
-            "dev_time": 0,
-            "planning_time": 0,
-            "ai_chat_time": 0,
-            "active_time": 0,
-        },
-    }
+    merged = {}
+    for section in ("dev_tools", "ai_chats", "planning_apps", "top_apps"):
+        sums = defaultdict(float)
+        for aggregate in aggregates:
+            for name, seconds in aggregate.get(section, {}).items():
+                sums[name] += seconds
+        merged[section] = dict(sums)
+    totals = dict.fromkeys(("dev_time", "planning_time", "ai_chat_time", "active_time"), 0)
+    for aggregate in aggregates:
+        for key in totals:
+            totals[key] += aggregate.get("totals", {}).get(key, 0)
+    merged["totals"] = totals
+    return merged
 
-    for agg in aggregates:
-        for tool, seconds in agg.get("dev_tools", {}).items():
-            merged["dev_tools"][tool] += seconds
-        for chat, seconds in agg.get("ai_chats", {}).items():
-            merged["ai_chats"][chat] += seconds
-        for app, seconds in agg.get("planning_apps", {}).items():
-            merged["planning_apps"][app] += seconds
-        for app, seconds in agg.get("top_apps", {}).items():
-            merged["top_apps"][app] += seconds
-        for key in merged["totals"]:
-            merged["totals"][key] += agg.get("totals", {}).get(key, 0)
 
+def duration_fields(seconds: float) -> dict:
     return {
-        "dev_tools": dict(merged["dev_tools"]),
-        "ai_chats": dict(merged["ai_chats"]),
-        "planning_apps": dict(merged["planning_apps"]),
-        "top_apps": dict(merged["top_apps"]),
-        "totals": merged["totals"],
+        "seconds": round(seconds, 1),
+        "minutes": round(seconds / 60, 1),
+        "hours": round(seconds / 3600, 2),
     }
 
 
@@ -288,9 +277,7 @@ def calculate_proportions(time_dict: dict) -> list[dict]:
         result.append(
             {
                 "name": name,
-                "seconds": round(seconds, 1),
-                "minutes": round(seconds / 60, 1),
-                "hours": round(seconds / 3600, 2),
+                **duration_fields(seconds),
                 "proportion": round(seconds / total, 4),
                 "percentage": round(100 * seconds / total, 1),
             }
@@ -326,26 +313,10 @@ def generate_report(
             "end_date": end_date.isoformat(),
         },
         "summary": {
-            "total_active_time": {
-                "seconds": round(totals["active_time"], 1),
-                "minutes": round(totals["active_time"] / 60, 1),
-                "hours": round(totals["active_time"] / 3600, 2),
-            },
-            "dev_time": {
-                "seconds": round(dev_time, 1),
-                "minutes": round(dev_time / 60, 1),
-                "hours": round(dev_time / 3600, 2),
-            },
-            "planning_time": {
-                "seconds": round(planning_time, 1),
-                "minutes": round(planning_time / 60, 1),
-                "hours": round(planning_time / 3600, 2),
-            },
-            "ai_chat_time": {
-                "seconds": round(totals["ai_chat_time"], 1),
-                "minutes": round(totals["ai_chat_time"] / 60, 1),
-                "hours": round(totals["ai_chat_time"] / 3600, 2),
-            },
+            "total_active_time": duration_fields(totals["active_time"]),
+            "dev_time": duration_fields(dev_time),
+            "planning_time": duration_fields(planning_time),
+            "ai_chat_time": duration_fields(totals["ai_chat_time"]),
             "dev_vs_planning_ratio": {
                 "dev": round(dev_ratio, 3),
                 "planning": round(planning_ratio, 3),

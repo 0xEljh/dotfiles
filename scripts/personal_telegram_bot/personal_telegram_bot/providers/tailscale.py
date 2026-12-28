@@ -24,7 +24,7 @@ def _parse_device(raw: dict) -> DeviceKeyExpiry | None:
     expires_at = None
     if expires_raw:
         try:
-            expires_at = datetime.fromisoformat(str(expires_raw).replace("Z", "+00:00"))
+            expires_at = datetime.fromisoformat(str(expires_raw))
         except ValueError as exc:
             raise RuntimeError("tailscale status returned an invalid KeyExpiry") from exc
         if expires_at.tzinfo is None:

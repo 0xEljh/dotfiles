@@ -3,9 +3,6 @@ vim.keymap.set({ "n", "v", "o" }, "k", "j", { desc = "Down" })
 vim.keymap.set({ "n", "v", "o" }, "gj", "gk", { desc = "Up (wrapped line)" })
 vim.keymap.set({ "n", "v", "o" }, "gk", "gj", { desc = "Down (wrapped line)" })
 
-vim.keymap.del("n", "<leader>ff")
-vim.keymap.del("n", "<leader>fF")
-
 vim.keymap.set("n", "<leader>ff", function()
   require("fff").find_files_in_dir(vim.uv.cwd())
 end, { desc = "Find Files (cwd)" })

@@ -136,7 +136,6 @@ TERMINAL_TOOL_PATTERNS = {
     "opencode": "OpenCode",
     "oc |": "OpenCode",
     "oc:": "OpenCode",
-    "| opencode": "OpenCode",
     "nvim": "Neovim",
     "neovim": "Neovim",
     "vim": "Vim",
@@ -164,7 +163,6 @@ AI_CHAT_SITES = {
     "aistudio.google.com",
     "grok.com",
     "perplexity.ai",
-    "www.perplexity.ai",
     "t3.chat",
     "poe.com",
     "you.com",
@@ -424,10 +422,6 @@ def build_not_afk_periods_by_host(afk_events_by_host: dict) -> dict:
 
 def filter_events_by_afk(events: list, not_afk_periods_by_host: dict) -> list:
     """Keep only event portions covered by same-host ``not-afk`` periods."""
-    if not events:
-        return []
-    if not not_afk_periods_by_host:
-        return []
 
     filtered_events = []
 
@@ -438,8 +432,6 @@ def filter_events_by_afk(events: list, not_afk_periods_by_host: dict) -> list:
             continue
 
         host_periods = not_afk_periods_by_host.get(host)
-        if host_periods is None:
-            continue
         if not host_periods:
             continue
 
@@ -507,8 +499,7 @@ def get_planning_site_name(url: str) -> str | None:
     if not hostname:
         return None
 
-    # Keep categories exclusive. In particular, docs.python.org and
-    # docs.github.com should not also hit the generic docs-subdomain rule.
+    # Development sites (docs.github.com) must not also hit the docs-subdomain rule.
     if any(is_domain_or_subdomain(hostname, site) for site in DEV_TOOL_SITES):
         return None
 

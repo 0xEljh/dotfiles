@@ -18,7 +18,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from .common import Blocked, canonical, check_secrets
+from .common import Blocked, canonical, check_secrets, positive_id
 from .config import DEFAULTS, validate_github
 from .git_ops import current_base_snapshot
 
@@ -54,12 +54,6 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def _positive_id(value, field: str) -> int:
-    if isinstance(value, bool) or not str(value).isascii() or not str(value).isdigit() or int(value) <= 0:
-        raise ValueError(f"{field} must be a positive numeric GitHub ID")
-    return int(value)
-
-
 def _timestamp(value: str) -> float:
     try:
         instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -89,8 +83,8 @@ class GitHub:
         self.config = copy.deepcopy(config)
         self.auth = config.get("github_auth", "app")
         if self.auth == "app":
-            self.app_id = _positive_id(config.get("github_app_id") or os.environ.get("GITHUB_APP_ID"), "github_app_id")
-            self.installation_id = _positive_id(config.get("github_installation_id") or os.environ.get("GITHUB_INSTALLATION_ID"), "github_installation_id")
+            self.app_id = positive_id(config.get("github_app_id") or os.environ.get("GITHUB_APP_ID"), "github_app_id")
+            self.installation_id = positive_id(config.get("github_installation_id") or os.environ.get("GITHUB_INSTALLATION_ID"), "github_installation_id")
         self.remaining = int(config.get("api_budget", 300))
         if self.remaining < 0:
             raise ValueError("api_budget must not be negative")
@@ -449,9 +443,6 @@ class GitHub:
     def get(self, path: str, params: dict | None = None):
         return self._get(path, params)[0]
 
-    def request(self, path: str, *, params: dict | None = None):
-        return self.get(path, params)
-
     @staticmethod
     def _next_link(header: str, current_url: str) -> str | None:
         for match in re.finditer(r"<([^>]+)>([^,]*)", header):
@@ -550,7 +541,7 @@ class GitHub:
 
     def get_pr(self, owner_repo: str, number: int) -> dict:
         repo = self._repo(owner_repo)
-        number = _positive_id(number, "PR number")
+        number = positive_id(number, "PR number")
         result = self._identity(self.get(f"/repos/{repo}/pulls/{number}"))
         if result.get("state") != "open" or result.get("draft") is True:
             return result
@@ -601,7 +592,7 @@ class GitHub:
     def reviews_pending(self, owner_repo: str, number: int, head_sha: str) -> bool:
         """Return visible pending review activity; raise on incomplete evidence."""
         root = f"/repos/{self._repo(owner_repo)}"
-        number = _positive_id(number, "PR number")
+        number = positive_id(number, "PR number")
         if not isinstance(head_sha, str) or not re.fullmatch("[0-9a-f]{40}", head_sha):
             raise ValueError("expected a full GitHub commit SHA")
         # Upgrade a cached inventory token only for clients using this gate.
@@ -659,7 +650,7 @@ class GitHub:
 
     def feedback(self, owner_repo: str, number: int) -> dict:
         repo = self._repo(owner_repo)
-        number = _positive_id(number, "PR number")
+        number = positive_id(number, "PR number")
         snapshot = {"started_at": self._clock()}
         for key, endpoint in (
             ("conversation", f"/repos/{repo}/issues/{number}/comments"),

@@ -25,12 +25,7 @@ def pr(pr_id=100, created=1000, draft=False, ref="feature", number=1):
 
 @pytest.fixture
 def coordinator(tmp_path):
-    return Coordinator(tmp_path / "state.sqlite", {
-        "organization_id": 97932676, "author_id": 34589654,
-        "worker_host": "contents-may-differ", "models": {s: "provider/model" for s in
-            ("deep_modules", "cleanup", "feedback", "conflicts", "review")},
-        "agents": {s: s for s in ("deep_modules", "cleanup", "feedback", "conflicts", "review")},
-    }, now=lambda: 2000)
+    return Coordinator(tmp_path / "state.sqlite", {}, now=lambda: 2000)
 
 
 def test_baseline_draft_readiness_and_one_workflow(coordinator):
@@ -162,9 +157,16 @@ def test_shared_branch_requires_operator_even_after_owner_finishes(coordinator):
     c.enable(500)
     c.observe(pr(), 1000)
     c.observe(pr(101, number=2), 1001)
-    assert c.claim(100)
+    owner = c.claim(100)
     assert c.claim(101) is None
     assert c.workflow(101)["paused_reason"] == "waiting_same_branch"
+    with pytest.raises(Blocked, match="shared branch owner"):
+        c.control("resume", 101, reason="owner still running")
+    c.accept_status(owner["attempt_id"], {"state": "noop", "quiescent": True, "publication_state": "not_published"})
+    assert c.claim(101) is None
+    assert c.workflow(101)["paused_reason"] == "waiting_same_branch"
+    c.control("resume", 101, reason="owner finished")
+    assert c.claim(101)["pr_id"] == 101
 
 
 def test_delivery_is_atomic_deduplicated_and_only_queues_refresh(coordinator):
@@ -313,7 +315,7 @@ def test_closed_excluded_pr_remains_excluded_and_cannot_bypass_enrollment(coordi
 
 def test_nondefault_timeouts_are_part_of_immutable_worker_spec(coordinator):
     c = coordinator
-    c.config.update(stage_deadline=3600, review_deadline=300, verification_deadline=600)
+    c.config.update(stage_deadline=3600, verification_deadline=600)
     c.enable(500)
     c.observe(pr(), 1000)
     attempt = c.claim(100)

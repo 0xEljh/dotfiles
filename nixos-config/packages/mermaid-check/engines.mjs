@@ -39,7 +39,6 @@ export async function createBackend(mode, { config, launch, peleOptions }) {
       return {
         label: 'Mermaid syntax only; no rendering',
         async check(text) {
-          mermaid.initialize({ ...config, startOnLoad: false });
           await mermaid.parse(text);
         },
         healthy: () => true,

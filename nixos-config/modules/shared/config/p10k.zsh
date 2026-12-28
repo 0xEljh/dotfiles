@@ -82,7 +82,7 @@
   typeset -g POWERLEVEL9K_COMMAND_EXECUTION_TIME_PRECISION=0
   # Duration format: 1d 2h 3m 4s.
   typeset -g POWERLEVEL9K_COMMAND_EXECUTION_TIME_FORMAT='d h m s'
-  # Yellow previous command duration.
+  # Grey previous command duration.
   typeset -g POWERLEVEL9K_COMMAND_EXECUTION_TIME_FOREGROUND=007
 
   # Branch icon. Set this parameter to '\uF126 ' for the popular Powerline branch icon.
@@ -93,18 +93,8 @@
   typeset -g POWERLEVEL9K_VCS_UNTRACKED_ICON='?'
 
   # Version control system colors.
-  typeset -g POWERLEVEL9K_VCS_CLEAN_FOREGROUND=2
-  typeset -g POWERLEVEL9K_VCS_MODIFIED_FOREGROUND=3
-  typeset -g POWERLEVEL9K_VCS_UNTRACKED_FOREGROUND=2
   typeset -g POWERLEVEL9K_VCS_CONFLICTED_FOREGROUND=3
   typeset -g POWERLEVEL9K_VCS_LOADING_FOREGROUND=8
-
-  # Nix shell color.
-  typeset -g POWERLEVEL9K_NIX_SHELL_FOREGROUND=0
-  typeset -g POWERLEVEL9K_NIX_SHELL_BACKGROUND=4
-
-  # Tip: If you want to see just the icon without "pure" and "impure", uncomment the next line.
-  typeset -g POWERLEVEL9K_NIX_SHELL_CONTENT_EXPANSION=
 
   function prompt_nix_shell_with_name() {
     if [[ -n "${IN_NIX_SHELL-}" ]]; then
@@ -233,8 +223,6 @@
   typeset -g POWERLEVEL9K_VCS_UNTRACKED_FOREGROUND=004
   typeset -g POWERLEVEL9K_VCS_MODIFIED_FOREGROUND=003
 
-  ##########################[ end git configuration ]###########################
-
   # Don't wait for Git status even for a millisecond, so that prompt always updates
   # asynchronously when Git state changes.
   typeset -g POWERLEVEL9K_VCS_MAX_SYNC_LATENCY_SECONDS=0
@@ -242,14 +230,8 @@
   # Cyan ahead/behind arrows.
   typeset -g POWERLEVEL9K_VCS_{INCOMING,OUTGOING}_CHANGESFORMAT_FOREGROUND=cyan
 
-  # Don't show remote branch, current tag or stashes.
-  # typeset -g POWERLEVEL9K_VCS_GIT_HOOKS=(vcs-detect-changes git-untracked git-aheadbehind)
-
   # When in detached HEAD state, show @commit where branch normally goes.
   typeset -g POWERLEVEL9K_VCS_COMMIT_ICON='@'
-
-  # Don't show staged, unstaged, untracked indicators.
-  # typeset -g POWERLEVEL9K_VCS_{STAGED,UNSTAGED,UNTRACKED}_ICON=$'\b'
 
   # Show '*' when there are staged, unstaged or untracked files.
   typeset -g POWERLEVEL9K_VCS_DIRTY_ICON='*'
@@ -263,11 +245,8 @@
   # Don't show the number of commits next to the ahead/behind arrows.
   typeset -g POWERLEVEL9K_VCS_{COMMITS_AHEAD,COMMITS_BEHIND}_MAX_NUM=1
 
-  # Remove space between '⇣' and '⇡'.
-  # typeset -g POWERLEVEL9K_VCS_CONTENT_EXPANSION='${P9K_CONTENT/⇣* ⇡/⇣⇡}'
-
   # Transient prompt works similarly to the builtin transient_rprompt option. It trims down prompt
-  # when accepting a command line. Supported values:
+  # when accepting a command line.
   typeset -g POWERLEVEL9K_TRANSIENT_PROMPT=off
 
   # Instant prompt mode.

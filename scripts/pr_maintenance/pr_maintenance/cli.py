@@ -18,6 +18,7 @@ from .config import load
 from .coordinator import Coordinator
 from .diagnostics import retain_diagnostic
 from .health import attempt_observations, enqueue_attempt_notices, snapshot, stuck_cancellations
+from .reporting import REPORT_REQUEST_TIMEOUT, BotSender, Outbox, PermanentDeliveryError, TransientDeliveryError
 
 
 MONITOR_DELIVERY_BUDGET = 240  # Leave time for the ledger check within the five-minute interval.
@@ -41,8 +42,6 @@ def parser():
 
 
 def _sender(config):
-    from .reporting import BotSender, PermanentDeliveryError
-
     command = config.get("report_command")
     if not isinstance(command, list) or not command or any(not isinstance(v, str) for v in command):
         raise PermanentDeliveryError("configure a fixed private bot report_command before running the service")
@@ -74,8 +73,6 @@ def _inspection(config, config_path):
 
 
 def _health_snapshot(config):
-    from .reporting import Outbox
-
     c = Coordinator(config["database"], config, connection_timeout=1, readonly=True)
     try:
         c.db.execute("BEGIN")
@@ -85,8 +82,6 @@ def _health_snapshot(config):
 
 
 def _monitor(config, c, outbox, config_path):
-    from .reporting import REPORT_REQUEST_TIMEOUT, PermanentDeliveryError, TransientDeliveryError
-
     with transaction(c.db):
         at = time.time()
         observations = attempt_observations(c)
@@ -108,8 +103,6 @@ def _monitor(config, c, outbox, config_path):
 
 
 def _health(config, config_path, *, monitor):
-    from .reporting import Outbox
-
     if not Path(config["database"]).is_file():
         raise Blocked("coordinator database is missing; inspect service startup")
     if not monitor:
@@ -199,8 +192,6 @@ def main(argv=None):
                     coordinator.db.close()
 
             return serve(config, apply)
-        from .reporting import Outbox
-
         outbox = Outbox(c.db)
         if args.command == "status":
             print(json.dumps(c.status() | {"reports": outbox.status()}, indent=2))

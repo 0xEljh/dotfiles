@@ -43,7 +43,6 @@ def wake_should_fire(
 ) -> bool:
     if event.source != "sleep_as_android" or event.event_type not in WAKE_TRIGGER_EVENTS:
         return False
-    # A delayed event should be judged by its observed hour, not the handler's clock.
     hour = event.observed_at.astimezone(tz).hour
     return gate_hour <= hour < gate_hour_end
 
@@ -180,21 +179,6 @@ class IngestServer(ThreadingHTTPServer):
         super().__init__((bind, port), IngestHandler)
 
 
-def build_server(
-    bind: str,
-    port: int,
-    token: str,
-    db_path: Path | str,
-    default_tz: ZoneInfo,
-    on_wake: Callable[[], None] | None = None,
-    wake_gate_hour: int = WAKE_GATE_HOUR_DEFAULT,
-    wake_gate_hour_end: int = WAKE_GATE_HOUR_END_DEFAULT,
-) -> IngestServer:
-    return IngestServer(
-        bind, port, token, db_path, default_tz, on_wake, wake_gate_hour, wake_gate_hour_end
-    )
-
-
 def serve(cfg: "Config") -> None:
     if not cfg.life_ingest_token:
         raise SystemExit("LIFE_INGEST_TOKEN is not set (expected in bot.env)")
@@ -216,7 +200,7 @@ def serve(cfg: "Config") -> None:
 
         threading.Thread(target=_run, daemon=True).start()
 
-    server = build_server(
+    server = IngestServer(
         cfg.life_ingest_bind,
         cfg.life_ingest_port,
         cfg.life_ingest_token,

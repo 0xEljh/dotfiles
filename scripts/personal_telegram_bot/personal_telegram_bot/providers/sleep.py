@@ -99,18 +99,3 @@ def sleeping_hours_for_date(
         if overlap >= SLEEPING_HOUR_MIN_MINUTES * 60:
             hours.append(hour)
     return hours
-
-
-def split_interval_by_day(
-    start: datetime, end: datetime, tz: ZoneInfo
-) -> list[tuple[date, float]]:
-    parts: list[tuple[date, float]] = []
-    cursor = start.astimezone(tz)
-    end = end.astimezone(tz)
-    while cursor < end:
-        day = cursor.date()
-        next_midnight = datetime.combine(day + timedelta(days=1), time.min, tzinfo=tz)
-        segment_end = min(end, next_midnight)
-        parts.append((day, (segment_end - cursor).total_seconds()))
-        cursor = segment_end
-    return parts

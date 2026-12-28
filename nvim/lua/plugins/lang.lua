@@ -14,13 +14,9 @@ local is_windows = vim.fn.has("win32") == 1 or vim.fn.has("win64") == 1
 local python_bin_dir = is_windows and "Scripts" or "bin"
 local python_bin_name = is_windows and "python.exe" or "python"
 
-local function python_root_dir(path)
-  -- Neovim 0.11's vim.lsp.enable() passes bufnr (number) instead of filename
-  if type(path) == "number" then
-    path = vim.api.nvim_buf_get_name(path)
-  end
-
-  if not path or path == "" then
+local function python_root_dir(bufnr)
+  local path = vim.api.nvim_buf_get_name(bufnr)
+  if path == "" then
     return nil
   end
 
@@ -45,16 +41,6 @@ local function local_python(root_dir)
   end
 
   return nil
-end
-
-local function local_python_for_buf(bufnr)
-  if not vim.api.nvim_buf_is_valid(bufnr) then
-    return nil, nil
-  end
-
-  local bufname = vim.api.nvim_buf_get_name(bufnr)
-  local root_dir = python_root_dir(bufname)
-  return root_dir, local_python(root_dir)
 end
 
 local function apply_local_python_env(config, root_dir)
@@ -110,7 +96,7 @@ local function auto_activate_local_python(bufnr)
     return
   end
 
-  local _, python = local_python_for_buf(bufnr)
+  local python = local_python(python_root_dir(bufnr))
   if not python then
     return
   end

@@ -4,15 +4,6 @@ let
 	user = "elijah";
 	shared-programs = import ../shared/home-manager.nix { inherit config pkgs lib; };
 	shared-files = import ../shared/files.nix { inherit config pkgs; };
-
-	git-sleeper-service-config = {
-	    enable = true;
-	    settings = {
-	      user.name = "0xEljh";
-	      user.email = "elijah@0xeljh.com";
-	      credential.helper = "${pkgs.gh}/bin/gh auth git-credential";
-	    };
-	  };
 in
 {
 	imports = [
@@ -62,8 +53,6 @@ in
 	    '';
 	};
 	
-	programs = lib.recursiveUpdate shared-programs {
-		git = git-sleeper-service-config;
-	};
+	programs = shared-programs;
 
 }

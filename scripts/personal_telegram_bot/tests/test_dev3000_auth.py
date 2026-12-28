@@ -47,7 +47,9 @@ def test_rotate_atomically_publishes_matching_credentials(tmp_path, monkeypatch)
     current = (tmp_path / "current").resolve()
     assert (current / "password").read_text(encoding="utf-8") == "new-password\n"
     assert (current / "htpasswd").read_text(encoding="utf-8") == "dev:new-hash\n"
-    assert (current / "htpasswd").stat().st_gid == tmp_path.stat().st_gid
+    # nginx reads the hash through the group; the password stays private to the bot.
+    assert (current / "htpasswd").stat().st_mode & 0o777 == 0o640
+    assert (current / "password").stat().st_mode & 0o777 == 0o600
 
 
 def test_failed_hash_write_preserves_current_credentials(tmp_path, monkeypatch):

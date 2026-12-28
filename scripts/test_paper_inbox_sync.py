@@ -149,7 +149,10 @@ class QueryPendingTests(unittest.TestCase):
         pages = pis.query_pending(notion, "ds-1")
         self.assertEqual(["a", "b"], [p["id"] for p in pages])
         self.assertEqual(2, len(notion.data_sources.queries))
-        self.assertIn("or", notion.data_sources.queries[0]["filter"])
+        self.assertIn(
+            {"property": pis.PROP_STATUS, "select": {"does_not_equal": "landed"}},
+            notion.data_sources.queries[0]["filter"]["or"],
+        )
 
 
 class MarkLandedTests(unittest.TestCase):

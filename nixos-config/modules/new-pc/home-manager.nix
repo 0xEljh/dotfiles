@@ -11,14 +11,6 @@ let
   user = "elijah";
   sharedPrograms = import ../shared/home-manager.nix { inherit config pkgs lib; };
   sharedFiles = import ../shared/files.nix { inherit config pkgs; };
-  gitConfig = {
-    enable = true;
-    settings = {
-      user.name = "0xEljh";
-      user.email = "elijah@0xeljh.com";
-      credential.helper = "${pkgs.gh}/bin/gh auth git-credential";
-    };
-  };
 in
 {
   imports = [
@@ -57,7 +49,6 @@ in
   };
 
   programs = lib.recursiveUpdate sharedPrograms {
-    git = gitConfig;
     nix-index-database.comma.enable = true;
   };
 }

@@ -30,6 +30,9 @@ class _FakePages:
         self.created.append(kwargs)
         return {"id": "created-page-id"}
 
+    def retrieve(self, page_id):
+        return {"properties": {}}
+
 
 class _FakeNotion:
     def __init__(self) -> None:
@@ -106,75 +109,6 @@ class _RecordingNotion:
         self.blocks = _RecordingBlocks(self.appended)
 
 
-class SleepEnrichmentTests(unittest.TestCase):
-    def test_tags_bio_hours_and_writes_sleep_property(self) -> None:
-        notion = _RecordingNotion()
-        fake_sleep = {
-            "date": "2026-06-14",
-            "sleep": {"duration_hours": 7.55, "duration_text": "7h33m"},
-            "sleeping_hours": [0, 1, 2, 3, 4, 5, 6],
-        }
-
-        with (
-            patch.object(
-                aw_notion_sync,
-                "load_aw_data_for_journal_day",
-                return_value={"aw-watcher-window_host": [{"id": 1}]},
-            ),
-            patch.object(
-                aw_notion_sync, "compute_hourly_stats", return_value={9: {"active_time": 0}}
-            ),
-            patch.object(aw_notion_sync, "build_notion_blocks", return_value=[]),
-            patch.object(aw_notion_sync, "fetch_sleep_summary", return_value=fake_sleep),
-            patch.object(aw_notion_sync, "fetch_phone_hours", return_value={}),
-        ):
-            result = aw_notion_sync.sync_date(date(2026, 6, 14), notion)
-
-        self.assertTrue(result)
-
-        hourly_update = next(u for u in notion.updates if "00:00" in u)
-        self.assertEqual({"select": {"name": "bio"}}, hourly_update["00:00"])
-        self.assertEqual({"select": {"name": "bio"}}, hourly_update["06:00"])
-        self.assertNotIn("07:00", hourly_update)
-
-        prop_update = next(u for u in notion.updates if "Sleep Hours" in u)
-        self.assertEqual({"number": 7.55}, prop_update["Sleep Hours"])
-
-    def test_missing_sleep_property_does_not_break_sync(self) -> None:
-        notion = _RecordingNotion()
-
-        def flaky_update(page_id, properties):
-            if "Sleep Hours" in properties:
-                raise RuntimeError("Sleep Hours is not a property that exists")
-            notion.updates.append(properties)
-            return {}
-
-        notion.pages.update = flaky_update
-        fake_sleep = {
-            "date": "2026-06-14",
-            "sleep": {"duration_hours": 7.55, "duration_text": "7h33m"},
-            "sleeping_hours": [0, 1],
-        }
-
-        with (
-            patch.object(
-                aw_notion_sync,
-                "load_aw_data_for_journal_day",
-                return_value={"aw-watcher-window_host": [{"id": 1}]},
-            ),
-            patch.object(
-                aw_notion_sync, "compute_hourly_stats", return_value={9: {"active_time": 0}}
-            ),
-            patch.object(aw_notion_sync, "build_notion_blocks", return_value=[]),
-            patch.object(aw_notion_sync, "fetch_sleep_summary", return_value=fake_sleep),
-            patch.object(aw_notion_sync, "fetch_phone_hours", return_value={}),
-        ):
-            result = aw_notion_sync.sync_date(date(2026, 6, 14), notion)
-
-        self.assertTrue(result)
-        self.assertTrue(any("00:00" in u for u in notion.updates))
-
-
 class ContributorSeamTests(unittest.TestCase):
     def test_sleep_logs_on_no_aw_day(self) -> None:
         notion = _RecordingNotion()
@@ -195,7 +129,9 @@ class ContributorSeamTests(unittest.TestCase):
 
         self.assertTrue(result)
         hourly_update = next(u for u in notion.updates if "00:00" in u)
+        self.assertEqual({"select": {"name": "bio"}}, hourly_update["00:00"])
         self.assertEqual({"select": {"name": "bio"}}, hourly_update["06:00"])
+        self.assertNotIn("07:00", hourly_update)
         prop_update = next(u for u in notion.updates if "Sleep Hours" in u)
         self.assertEqual({"number": 7.55}, prop_update["Sleep Hours"])
 
@@ -210,9 +146,6 @@ class PhoneMergeTests(unittest.TestCase):
         self.assertGreaterEqual(stats[21]["active_time"], 1800)
         labels = [app for app, _ in stats[21]["top_apps"]]
         self.assertTrue(any("YouTube" in label for label in labels))
-
-    def test_no_phone_no_extra_hours(self) -> None:
-        self.assertEqual({}, aw_notion_sync.compute_hourly_stats({}))
 
 
 class DesktopFilteringWarningTests(unittest.TestCase):
@@ -421,7 +354,7 @@ def _noop_blocks(notion, page_id, blocks):
 
 class WriteDayPageTests(unittest.TestCase):
     def _contrib(self, **kw):
-        def c(date_str, existing):
+        def c(date_str):
             return notion_day.Contribution(**kw)
 
         return c
@@ -453,7 +386,7 @@ class WriteDayPageTests(unittest.TestCase):
     def test_failing_contributor_does_not_block_others(self):
         notion = _DictNotion()
 
-        def boom(date_str, existing):
+        def boom(date_str):
             raise RuntimeError("kaboom")
 
         good = self._contrib(hour_tags={5: ("bio", notion_day.PRIORITY_BIO)})

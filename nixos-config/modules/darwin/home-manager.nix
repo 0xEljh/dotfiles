@@ -1,9 +1,8 @@
-{ config, pkgs, lib, home-manager, fff, ... }:
+{ config, pkgs, fff, ... }:
 
 let
   user = "elijah";
   sharedFiles = import ../shared/files.nix { inherit config pkgs; };
-  additionalFiles = import ./files.nix { inherit user config pkgs; };
 in
 {
   imports = [
@@ -20,8 +19,6 @@ in
   homebrew = {
     enable = true;
     casks = pkgs.callPackage ./casks.nix {};
-    masApps = {
-    };
   };
 
   home-manager = {
@@ -32,14 +29,10 @@ in
       home = {
         enableNixpkgsReleaseCheck = false;
         packages = import ./packages.nix { inherit pkgs fff; };
-        file = lib.mkMerge [
-          sharedFiles
-          additionalFiles
-          {}
-        ];
+        file = sharedFiles;
         stateVersion = "23.11";
       };
-      programs = {} // import ../shared/home-manager.nix { inherit config pkgs lib; };
+      programs = import ../shared/home-manager.nix { inherit config pkgs lib; };
 
       home.activation.generateKittenSshTmuxConf = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         src="$HOME/.config/tmux/tmux.conf"

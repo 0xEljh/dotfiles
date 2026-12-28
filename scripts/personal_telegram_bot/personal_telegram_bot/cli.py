@@ -67,24 +67,26 @@ def send_papers(cfg: Config, args) -> int:
     return 0
 
 
-def run_sleep_summary(args) -> int:
-    import json
+def _open_life_db(date_arg: str | None):
     import os
-    from pathlib import Path
     from zoneinfo import ZoneInfo
 
     from .config import DEFAULT_LIFE_DB_PATH
     from .life_events import LifeEventsDB
-    from .providers.sleep import duration_hm, sleep_for_date, sleeping_hours_for_date
 
     tz = ZoneInfo(os.environ.get("TARGET_TZ", "Asia/Singapore"))
-    life_db_path = Path(os.environ.get("LIFE_DB", str(DEFAULT_LIFE_DB_PATH)))
-    if args.date:
-        wake_date = datetime.strptime(args.date, "%Y-%m-%d").date()
+    if date_arg:
+        target = datetime.strptime(date_arg, "%Y-%m-%d").date()
     else:
-        wake_date = datetime.now(tz).date()
+        target = datetime.now(tz).date()
+    db = LifeEventsDB(Path(os.environ.get("LIFE_DB", str(DEFAULT_LIFE_DB_PATH))))
+    return db, target, tz
 
-    db = LifeEventsDB(life_db_path)
+
+def run_sleep_summary(args) -> int:
+    from .providers.sleep import duration_hm, sleep_for_date, sleeping_hours_for_date
+
+    db, wake_date, tz = _open_life_db(args.date)
     try:
         summary = sleep_for_date(db, wake_date, tz)
         hours = sleeping_hours_for_date(db, wake_date, tz)
@@ -114,24 +116,11 @@ def run_sleep_summary(args) -> int:
 
 
 def run_phone_summary(args) -> int:
-    import json
-    import os
     from collections import defaultdict
-    from pathlib import Path
-    from zoneinfo import ZoneInfo
 
-    from .config import DEFAULT_LIFE_DB_PATH
-    from .life_events import LifeEventsDB
     from .providers.phone_usage import phone_hours_for_date
 
-    tz = ZoneInfo(os.environ.get("TARGET_TZ", "Asia/Singapore"))
-    life_db_path = Path(os.environ.get("LIFE_DB", str(DEFAULT_LIFE_DB_PATH)))
-    if args.date:
-        target = datetime.strptime(args.date, "%Y-%m-%d").date()
-    else:
-        target = datetime.now(tz).date()
-
-    db = LifeEventsDB(life_db_path)
+    db, target, tz = _open_life_db(args.date)
     try:
         hours = phone_hours_for_date(db, target, tz)
     finally:
@@ -162,23 +151,9 @@ def run_phone_summary(args) -> int:
 
 
 def run_location_summary(args) -> int:
-    import json
-    import os
-    from pathlib import Path
-    from zoneinfo import ZoneInfo
-
-    from .config import DEFAULT_LIFE_DB_PATH
-    from .life_events import LifeEventsDB
     from .providers.location import dwell_for_date, place_for_hours
 
-    tz = ZoneInfo(os.environ.get("TARGET_TZ", "Asia/Singapore"))
-    life_db_path = Path(os.environ.get("LIFE_DB", str(DEFAULT_LIFE_DB_PATH)))
-    if args.date:
-        target = datetime.strptime(args.date, "%Y-%m-%d").date()
-    else:
-        target = datetime.now(tz).date()
-
-    db = LifeEventsDB(life_db_path)
+    db, target, tz = _open_life_db(args.date)
     try:
         hours = place_for_hours(db, target, tz)
         dwell = dwell_for_date(db, target, tz)
