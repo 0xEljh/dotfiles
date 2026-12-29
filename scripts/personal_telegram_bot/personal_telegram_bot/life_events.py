@@ -46,15 +46,19 @@ class LifeEvent:
     payload: dict = field(default_factory=dict)
 
     @property
+    def observed_at_iso(self) -> str:
+        # Use the same UTC instant for storage and retries. A phone can switch
+        # away and back or turn the screen off twice within one second.
+        return _iso_utc(self.observed_at, precise=self.source == "phone")
+
+    @property
     def event_id(self) -> str:
-        # Second precision: redelivery of a client-stamped event collapses to
-        # one row, while real bursts (distinct seconds) stay distinct. value1
-        # disambiguates Sleep as Android alarm events sharing a receive second.
+        # value1 distinguishes apps or alarms sharing a timestamp.
         raw = "|".join(
             [
                 self.source,
                 self.event_type,
-                _iso_utc(self.observed_at),
+                self.observed_at_iso,
                 self.state or "",
                 str(self.payload.get("value1", "")),
             ]
@@ -125,7 +129,7 @@ def normalize_phone(
             app = "T3 Code"
         elif app.lower().removesuffix(".exe") in {"t3 code", "t3 code (alpha)"}:
             app = "Other app"
-        # Keep same-second switches distinct in the redelivery key.
+        # Keep distinct apps at the same instant separate in the redelivery key.
         kept["app"] = kept["value1"] = app
         if isinstance(package, str) and package:
             kept["package"] = package
@@ -197,9 +201,6 @@ class LifeEventsDB:
         self.conn.executescript(SCHEMA)
 
     def insert(self, event: LifeEvent) -> bool:
-        # Preserve rapid phone transitions even when two apps change in the
-        # same second. The redelivery key still uses whole seconds.
-        observed = _iso_utc(event.observed_at, precise=event.source == "phone")
         with self.conn:
             cur = self.conn.execute(
                 "INSERT OR IGNORE INTO life_events"
@@ -209,7 +210,7 @@ class LifeEventsDB:
                     event.event_id,
                     event.source,
                     event.event_type,
-                    observed,
+                    event.observed_at_iso,
                     event.state,
                     json.dumps(event.payload, default=str),
                     _iso_utc(datetime.now(timezone.utc)),

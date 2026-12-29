@@ -129,6 +129,31 @@ def test_phone_identifies_native_t3_by_package_and_bounds_reading(server):
     assert hours == {10: {"T3 Code": 17 * 60, "Chrome": 5 * 60}}
 
 
+def test_rapid_screen_off_ends_phone_time_even_with_reordered_delivery(server):
+    from personal_telegram_bot.providers.phone_usage import phone_hours_for_date
+
+    def send(stamp, **fields):
+        payload = {"ts": f"2026-12-28T{stamp}", **fields}
+        status, body = _request(server, "POST", f"/ingest/phone/{TOKEN}", payload)
+        assert status == 200
+        return body["stored"]
+
+    # Losing the second screen-off would count nearly 55 minutes of locked time.
+    assert send("02:00:00Z", event="screen_off")
+    assert send("02:00:00.950Z", event="screen_off")
+    assert send("02:00:00.600Z", app="T3 Code", package="com.t3tools.t3code")
+    assert send("02:00:00.325Z", event="screen_on")
+    assert not send("10:00:00.950000+08:00", event="screen_off")
+    assert send("02:55:00Z", event="screen_on")
+
+    db = LifeEventsDB(server.db_path)
+    try:
+        hours = phone_hours_for_date(db, date(2026, 12, 28), ZoneInfo("UTC"))
+    finally:
+        db.close()
+    assert hours == {2: {"T3 Code": 0.35}}
+
+
 def test_owntracks_transition_stored_and_returns_array(server):
     status, body = _request(
         server,

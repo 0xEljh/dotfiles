@@ -12,13 +12,15 @@ https://hooks.0xeljh.com/ingest/phone/<TOKEN>
 - `<TOKEN>` is `LIFE_INGEST_TOKEN` (from sops `telegram-bot.env`; do not paste it
   into anything shared).
 - Method **POST**, header `Content-Type: application/json`.
-- `ts` is optional. Without it the server uses receive time. If you queue
-  events or retry deliveries, capture an ISO 8601 timestamp at the trigger
-  (for example, `2026-06-28T21:05:00.125+08:00`). Reuse it on retries so the
-  server can recognize duplicates and order delayed transitions.
-  The server keeps fractions of a second for ordering. It still treats two
-  launches of the same app in one second as a retry. A switch away and back
-  that fast can lose the second launch. Exact ties have no reliable order.
+- `ts` is optional. Without it the server uses receive time and cannot reliably
+  recognize retries. If you queue or retry deliveries, capture an ISO 8601
+  timestamp at the trigger (for example, `2026-06-28T21:05:00.125+08:00`).
+  **Reuse the original timestamp on every retry.**
+- Include fractions of a second when available. The server uses up to six
+  fractional digits to distinguish rapid switches and screen changes, even
+  when they arrive out of order. Two identical events at the same instant
+  are indistinguishable from a retry. Different events tied at that instant
+  have no reliable order.
 
 Exempt MacroDroid from battery optimization (Settings → Battery → Unrestricted),
 or Android will throttle the triggers.

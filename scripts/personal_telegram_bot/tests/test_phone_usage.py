@@ -96,12 +96,17 @@ def test_phone_orders_rapid_unstamped_transitions_and_clips_fractional_queries(t
         UTC,
     )
     switch = normalize_phone({"app": "Chrome"}, start.replace(microsecond=875000), UTC)
+    resume = normalize_phone(
+        {"app": "T3 Code", "package": "com.t3tools.t3code"},
+        start.replace(microsecond=937500),
+        UTC,
+    )
     off = normalize_phone({"event": "screen_off"}, start.replace(minute=2), UTC)
-    db = _db(tmp_path, [screen, switch, launch, off])
+    db = _db(tmp_path, [screen, switch, resume, launch, off])
     try:
         assert db.events_between(start, launch.observed_at, source="phone") == [screen]
         assert db.events_between(launch.observed_at, switch.observed_at) == [launch]
-        assert phone_hours_for_date(db, start.date(), UTC) == {10: {"T3 Code": 0.75, "Chrome": 119.125}}
+        assert phone_hours_for_date(db, start.date(), UTC) == {10: {"T3 Code": 119.8125, "Chrome": 0.0625}}
     finally:
         db.close()
 
