@@ -5,12 +5,12 @@ let
   stagingKeys = [ ];
   publicKeys = [ ];
   backupMount = "/mnt/garden-learning-backup";
-  releaseName = "garden-learning-1d83cb79144ad3f699d659e8e7d77b8009953e0e";
+  releaseName = "garden-learning-9b060ea3e06794a9e2915b070be1eb72f096a470";
   release =
     pkgs.runCommandLocal releaseName
       {
         outputHashMode = "recursive";
-        outputHash = "sha256-2t1bJqvKetqW5wV9zp/0Lij9cNwVoK25bpxUJCXhhUc=";
+        outputHash = "sha256-zpGgQfGkndTvCzmG0TOaIxb4/YezpwDoUZwWoklIIB4=";
       }
       ''
         echo "Import the frozen renderer: nix-store --add-fixed --recursive sha256 ${releaseName}" >&2
