@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
+import sqlite3
 import sys
+import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -41,6 +44,28 @@ class _FakeNotion:
 
 
 class SyncDateTests(unittest.TestCase):
+    def test_failed_property_lookup_cannot_write_over_a_manual_tag(self):
+        notion = _RecordingNotion()
+        with (
+            patch.object(notion.pages, "retrieve", side_effect=TimeoutError),
+            patch.object(aw_notion_sync, "load_aw_data_for_journal_day", return_value={}),
+            patch.object(aw_notion_sync, "load_phone_intervals", return_value=[phone("GitHub")]),
+            patch.object(aw_notion_sync, "fetch_sleep_summary", return_value=None),
+        ):
+            result = aw_notion_sync.sync_date(date(2026, 7, 1), notion)
+        self.assertEqual([], notion.updates)
+        self.assertFalse(result)
+
+    def test_cli_reports_failed_days_to_the_sync_runner(self):
+        with (
+            patch.object(sys, "argv", ["aw_notion_sync.py", "--date", "2026-07-01"]),
+            patch.object(aw_notion_sync, "Client"),
+            patch.object(aw_notion_sync, "sync_date", return_value=False),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            aw_notion_sync.main()
+        self.assertEqual(1, raised.exception.code)
+
     def test_creates_page_even_when_hourly_stats_are_empty(self) -> None:
         notion = _FakeNotion()
 
@@ -52,7 +77,7 @@ class SyncDateTests(unittest.TestCase):
             ),
             patch.object(aw_notion_sync, "compute_hourly_stats", return_value={}),
             patch.object(aw_notion_sync, "fetch_sleep_summary", return_value=None),
-            patch.object(aw_notion_sync, "fetch_phone_hours", return_value={}),
+            patch.object(aw_notion_sync, "load_phone_intervals", return_value=[]),
         ):
             result = aw_notion_sync.sync_date(date(2026, 6, 4), notion)
 
@@ -123,7 +148,7 @@ class ContributorSeamTests(unittest.TestCase):
                 aw_notion_sync, "load_aw_data_for_journal_day", return_value={}
             ),
             patch.object(aw_notion_sync, "fetch_sleep_summary", return_value=fake_sleep),
-            patch.object(aw_notion_sync, "fetch_phone_hours", return_value={}),
+            patch.object(aw_notion_sync, "load_phone_intervals", return_value=[]),
         ):
             result = aw_notion_sync.sync_date(date(2026, 6, 14), notion)
 
@@ -136,10 +161,204 @@ class ContributorSeamTests(unittest.TestCase):
         self.assertEqual({"number": 7.55}, prop_update["Sleep Hours"])
 
 
+def phone(app, hour=10, minutes=60):
+    start = datetime(2026, 7, 1, hour, tzinfo=aw_notion_sync.TARGET_TZ)
+    return (start, start + timedelta(minutes=minutes), app)
+
+
+def event(stamp, seconds, **data):
+    return {"timestamp": stamp, "duration": seconds, "data": data}
+
+
+class JournalTests(unittest.TestCase):
+    def test_conflicting_tabs_do_not_earn_dev_time(self):
+        stamp = "2026-07-01T10:00:00+08:00"
+        data = {
+            "aw-watcher-window_mac": [event(stamp, 3600, app="Firefox")],
+            "aw-watcher-afk_mac": [event(stamp, 3600, status="not-afk")],
+            "aw-watcher-web-firefox_mac": [
+                event(stamp, 1860, url="https://bbc.com"),
+                event("2026-07-01T10:29:00+08:00", 1860, url="https://github.com"),
+            ],
+        }
+        for url in ("https://bbc.com", "https://[incomplete"):
+            with self.subTest(url=url):
+                data["aw-watcher-web-firefox_mac"][0]["data"]["url"] = url
+                hour = aw_notion_sync.compute_hourly_stats(data)[10]
+                self.assertEqual({"GitHub": 1740}, hour["coding_tools"])
+                self.assertIsNone(aw_notion_sync.determine_hourly_select_value(hour))
+
+    def test_missing_phone_store_keeps_desktop_with_partial_coverage(self):
+        stamp = "2026-07-01T10:00:00+08:00"
+        data = {
+            "aw-watcher-window_mac": [event(stamp, 3600, app="Code")],
+            "aw-watcher-afk_mac": [event(stamp, 3600, status="not-afk")],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "absent.sqlite")
+            intervals = aw_notion_sync.load_phone_intervals(date(2026, 7, 1), path)
+            self.assertFalse(path.exists())
+        stats = aw_notion_sync.compute_hourly_stats(data, intervals)
+        total = aw_notion_sync.build_notion_blocks(stats)[0]["table"]["children"][-1]
+        cells = [cell[0]["text"]["content"] for cell in total["table_row"]["cells"]]
+        self.assertEqual(["TOTAL (partial)", "1h", "[60m] VS Code: 60m"], cells[:3])
+
+    def test_app_and_site_rounding_cannot_show_61_minutes(self):
+        data = {
+            "aw-watcher-window_mac": [],
+            "aw-watcher-web-firefox_mac": [],
+            "aw-watcher-afk_mac": [event("2026-07-01T10:00:00+08:00", 3600, status="not-afk")],
+        }
+        start = phone("")[0]
+        for app, duration in [("Zen", 1180), ("Firefox", 1180), ("LibreWolf", 1240)]:
+            data["aw-watcher-window_mac"].append(event(start.isoformat(), duration, app=app))
+            data["aw-watcher-web-firefox_mac"].append(
+                event(start.isoformat(), duration, url=f"https://{app}.example")
+            )
+            start += timedelta(seconds=duration)
+        stats = aw_notion_sync.compute_hourly_stats(data)
+        rows = aw_notion_sync.build_notion_blocks(stats)[0]["table"]["children"]
+        for row in rows[1:]:
+            for cell in row["table_row"]["cells"][-2:]:
+                parts = cell[0]["text"]["content"].split(", ")
+                self.assertEqual(60, sum(int(part.split("(")[1][:-2]) for part in parts))
+
+    def test_replaces_only_the_activity_table_after_successful_append(self):
+        notion = _RecordingNotion()
+        deleted = []
+        notion.blocks.delete = lambda block_id: deleted.append(block_id)
+        old = ["Hour", "Active", "Dev Tools", "Planning", "Top Apps", "Top Sites"]
+        tables = {
+            "notes": ["Hour", "Agenda"],
+            "old": old,
+            "report": ["Hour", "Active", "Dev", "Design", "Other active", "Top Apps", "Top Sites"],
+        }
+        def children(block_id):
+            if block_id == "page-1":
+                return {"results": [{"id": name, "type": "table"} for name in tables]}
+            return {"results": [aw_notion_sync.make_table_row(tables[block_id])]}
+
+        notion.blocks.children.list = children
+        stats = aw_notion_sync.compute_hourly_stats({}, [phone("GitHub")])
+        blocks = aw_notion_sync.build_notion_blocks(stats)
+        with patch.object(notion.blocks.children, "append", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                aw_notion_sync._replace_aw_blocks(notion, "page-1", blocks)
+        self.assertEqual([], deleted)
+        aw_notion_sync._replace_aw_blocks(notion, "page-1", blocks)
+        self.assertEqual(["old", "report"], deleted)
+        self.assertEqual([blocks], notion.appended)
+
+    def test_conflicting_overlap_cannot_inflate_work_or_earn_a_tag(self):
+        stamp = "2026-07-01T10:00:00+08:00"
+        desktop = {
+            "aw-watcher-window_mac": [event(stamp, 2400, app="wezterm-gui.exe", title="OpenCode")],
+            "aw-watcher-afk_mac": [event(stamp, 3600, status="not-afk")],
+        }
+        start, end, app = phone("ChatGPT")
+        stats = aw_notion_sync.compute_hourly_stats(
+            desktop, [(start + timedelta(minutes=20), end, app)]
+        )
+        self.assertEqual(3600, stats[10]["active_time"])
+        self.assertEqual({"OpenCode": 1200}, stats[10]["coding_tools"])
+        self.assertEqual({"ChatGPT": 1200}, stats[10]["planning_tools"])
+        self.assertIsNone(aw_notion_sync.determine_hourly_select_value(stats[10]))
+        table = aw_notion_sync.build_notion_blocks(stats)[0]["table"]
+        header, row, total = [
+            [cell[0]["text"]["content"] for cell in block["table_row"]["cells"]]
+            for block in table["children"]
+        ]
+        self.assertEqual(["Active", "Dev", "Design", "Other active"], header[1:5])
+        self.assertEqual(["1h", "[20m] OpenCode: 20m", "[20m] ChatGPT: 20m", "20m"], row[1:5])
+        self.assertEqual("TOTAL", total[0])
+        self.assertEqual(row[1:], total[1:])
+
+    def test_same_category_and_duplicate_windows_count_once(self):
+        stamp = "2026-07-01T10:00:00+08:00"
+        window = event(stamp, 3600, app="WezTerm", title="Claude Code")
+        desktop = {
+            "aw-watcher-window_mac": [window, window],
+            "aw-watcher-afk_mac": [event(stamp, 3600, status="not-afk")],
+            "aw-watcher-web-firefox_mac": [event(stamp, 3600, url="https://chatgpt.com")],
+        }
+        hour = aw_notion_sync.compute_hourly_stats(desktop, [phone("GitHub", minutes=10)])[10]
+        self.assertEqual({"Multiple tools": 600, "Claude Code": 3000}, hour["coding_tools"])
+        self.assertEqual([], hour["top_sites"])
+        self.assertEqual(3600, hour["active_time"])
+        self.assertEqual("Deep Work", aw_notion_sync.determine_hourly_select_value(hour))
+
+    def test_only_matching_browser_on_active_host_counts(self):
+        stamp = "2026-07-01T10:00:00+08:00"
+        desktop = {
+            "aw-watcher-window_mac": [event(stamp, 3600, app="Zen")],
+            "aw-watcher-afk_mac": [event(stamp, 2400, status="not-afk")],
+            "aw-watcher-web-firefox_mac": [event(stamp, 1200, url="https://chatgpt.com")],
+            "aw-watcher-web-chrome_mac": [event(stamp, 3600, url="https://github.com")],
+            "aw-watcher-web-firefox_pc": [event(stamp, 3600, url="https://github.com")],
+        }
+        hour = aw_notion_sync.compute_hourly_stats(desktop)[10]
+        self.assertEqual(2400, hour["active_time"])
+        self.assertEqual({"ChatGPT": 1200}, hour["ai_chat_time"])
+        self.assertEqual(1200, hour["planning_total"])
+        self.assertEqual({}, hour["coding_tools"])
+        self.assertEqual([("chatgpt.com", 1200)], hour["top_sites"])
+
+    def test_journal_clips_both_midnights_and_splits_the_hour(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(aw_notion_sync, "AW_DATA_DIR", tmp):
+            for day, duration in [("2026-06-30", 4200), ("2026-07-01", 900)]:
+                stamp = f"{day}T15:55:00Z"
+                Path(tmp, f"aw_mac_{day}.json").write_text(json.dumps({
+                    "aw-watcher-window_mac": [event(stamp, duration, app="Code")],
+                    "aw-watcher-afk_mac": [event(stamp, duration, status="not-afk")],
+                }))
+            data = aw_notion_sync.load_aw_data_for_journal_day(date(2026, 7, 1))
+            stats = aw_notion_sync.compute_hourly_stats(data)
+            self.assertEqual({0: 3600, 1: 300, 23: 300}, {h: s["active_time"] for h, s in stats.items()})
+
+    def test_phone_boundaries_offsets_and_system_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "events.sqlite")
+            db = sqlite3.connect(path)
+            db.execute("CREATE TABLE life_events(source, observed_at, event_type, payload_json)")
+            for stamp, app in [
+                ("2026-06-30T15:57:00Z", "Claude"),
+                ("2026-07-01T00:04:00+08:00", "System UI"),
+                ("2026-06-30T16:05:00Z", "Telegram"),
+                ("2026-07-01T00:10:00+08:00", None),
+                ("2026-07-01T01:30:00+08:00", "GitHub"),
+                ("2026-07-01T04:00:00+08:00", "Launcher"),
+                ("2026-07-01T23:58:00+08:00", "Notion"),
+            ]:
+                db.execute("INSERT INTO life_events VALUES ('phone',?,?,?)",
+                           (stamp, "app_foreground" if app else "screen_off", json.dumps({"app": app})))
+            db.commit()
+            db.close()
+            intervals = aw_notion_sync.load_phone_intervals(date(2026, 7, 1), path)
+            stats = aw_notion_sync.compute_hourly_stats({}, intervals)
+            self.assertEqual({0: 540, 1: 1800, 2: 1800, 23: 120}, {h: s["active_time"] for h, s in stats.items()})
+            self.assertEqual({"Claude": 240}, stats[0]["planning_tools"])
+            total = aw_notion_sync.build_notion_blocks(stats)[0]["table"]["children"][-1]
+            self.assertIn("partial", total["table_row"]["cells"][0][0]["text"]["content"].lower())
+
+    def test_last_phone_signal_uses_utc_query_window_before_local_bucketing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "events.sqlite")
+            db = sqlite3.connect(path)
+            db.execute("CREATE TABLE life_events(source, observed_at, event_type, payload_json)")
+            db.execute("""INSERT INTO life_events VALUES
+                       ('phone','2026-06-30T18:42:53Z','app_foreground','{"app":"Telegram"}'),
+                       ('phone','2026-07-01T02:00:00Z','screen_off','{}')""")
+            db.commit()
+            db.close()
+            intervals = aw_notion_sync.load_phone_intervals(date(2026, 7, 1), path)
+            stats = aw_notion_sync.compute_hourly_stats({}, intervals)
+            self.assertEqual({2: 1027}, {h: s["active_time"] for h, s in stats.items()})
+
+
 class PhoneMergeTests(unittest.TestCase):
     def test_phone_only_hour_is_active(self) -> None:
         stats = aw_notion_sync.compute_hourly_stats(
-            {}, phone_hours={21: {"YouTube": 1800.0}}
+            {}, [phone("YouTube", hour=21, minutes=30)]
         )
 
         self.assertIn(21, stats)
@@ -223,7 +442,7 @@ class DesktopFilteringWarningTests(unittest.TestCase):
 
         with patch("builtins.print") as print_mock:
             stats = aw_notion_sync.compute_hourly_stats(
-                all_data, phone_hours={10: {"YouTube": 1800}}
+                all_data, [phone("YouTube", minutes=30)]
             )
 
         self.assertIn(10, stats)
@@ -233,28 +452,35 @@ class DesktopFilteringWarningTests(unittest.TestCase):
 
 
 class PhoneClassificationTests(unittest.TestCase):
-    def _classify(self, phone_hours):
-        stats = aw_notion_sync.compute_hourly_stats({}, phone_hours=phone_hours)
+    def _classify(self, app):
+        stats = aw_notion_sync.compute_hourly_stats({}, [phone(app)])
         return aw_notion_sync.determine_hourly_select_value(stats[10])
 
     def test_phone_coding_app_is_deep_work(self):
-        self.assertEqual("Deep Work", self._classify({10: {"Termux": 3600}}))
+        self.assertEqual("Deep Work", self._classify("Termux"))
+        for app in ("T3 Code", "T3 Code (Alpha)"):
+            stats = aw_notion_sync.compute_hourly_stats({}, [phone(app)])
+            self.assertEqual({"T3 Code": 3600}, stats[10]["coding_tools"])
 
     def test_phone_ai_app_is_shallow_work(self):
-        self.assertEqual("Shallow Work", self._classify({10: {"Claude": 3600}}))
+        self.assertEqual("Shallow Work", self._classify("Claude"))
+        stats = aw_notion_sync.compute_hourly_stats({}, [phone("com.openai.chatgpt")])
+        self.assertEqual({"ChatGPT": 3600}, stats[10]["planning_tools"])
 
     def test_phone_planning_app_is_shallow_work(self):
-        self.assertEqual("Shallow Work", self._classify({10: {"Notion": 3600}}))
+        self.assertEqual("Shallow Work", self._classify("Notion"))
 
     def test_phone_comms_app_is_not_work(self):
-        self.assertIsNone(self._classify({10: {"WhatsApp": 3600}}))
+        self.assertIsNone(self._classify("WhatsApp"))
+        self.assertIsNone(self._classify("Telegram"))
 
 
 class WebsiteClassificationTests(unittest.TestCase):
     def _classify(self, url: str, title: str = "") -> tuple[str | None, dict]:
         stats = aw_notion_sync.compute_hourly_stats(
             {
-                "aw-watcher-web_host": [
+                "aw-watcher-window_host": [event("2026-07-02T10:00:00+08:00", 3600, app="Firefox")],
+                "aw-watcher-web-firefox_host": [
                     {
                         "timestamp": "2026-07-02T10:00:00+08:00",
                         "duration": 3600.0,
@@ -391,10 +617,11 @@ class WriteDayPageTests(unittest.TestCase):
 
         good = self._contrib(hour_tags={5: ("bio", notion_day.PRIORITY_BIO)})
 
-        notion_day.write_day_page(
-            notion, "2026-06-14", [boom, good],
-            ensure_page=_ensure, replace_blocks=_noop_blocks,
-        )
+        with self.assertRaisesRegex(ExceptionGroup, "contributor"):
+            notion_day.write_day_page(
+                notion, "2026-06-14", [boom, good],
+                ensure_page=_ensure, replace_blocks=_noop_blocks,
+            )
 
         select = next(u for u in notion.updates if "05:00" in u)
         self.assertEqual({"select": {"name": "bio"}}, select["05:00"])

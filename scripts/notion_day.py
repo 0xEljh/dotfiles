@@ -48,12 +48,9 @@ def write_day_page(
 ) -> str:
     page_id = ensure_page(notion, date_str)
 
-    try:
-        existing_props = notion.pages.retrieve(page_id=page_id).get("properties", {})
-    except Exception as exc:
-        print(f"[day-page] could not retrieve properties for {date_str}: {exc}")
-        existing_props = {}
-
+    # Without a successful read we cannot safely distinguish an empty hour from a manual tag.
+    existing_props = notion.pages.retrieve(page_id=page_id)["properties"]
+    failures = []
     select_updates: dict = {}
     chosen: dict = {}
     number_props: dict = {}
@@ -64,6 +61,7 @@ def write_day_page(
         try:
             contribution = contribute(date_str)
         except Exception as exc:
+            failures.append(exc)
             print(
                 f"[day-page] contributor {name} failed for {date_str}: "
                 f"{type(exc).__name__}: {exc}"
@@ -92,4 +90,6 @@ def write_day_page(
     if blocks:
         replace_blocks(notion, page_id, blocks)
 
+    if failures:
+        raise ExceptionGroup(f"Day page contributor failures for {date_str}", failures)
     return page_id

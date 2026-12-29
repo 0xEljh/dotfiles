@@ -82,6 +82,10 @@ CODING_APPS = {
     "vscode",
     "visual studio code",
     "code - insiders",
+    "t3 code",
+    "t3 code (alpha)",
+    "opencode",
+    "claude code",
     "windsurf",
     "cursor",
     "devin",
@@ -289,6 +293,7 @@ PHONE_CODING_APPS = {
     "dcoder",
 }
 PHONE_PLANNING_APPS = {
+    "com.openai.chatgpt",
     "gemini",
     "perplexity",
     "copilot",
@@ -301,6 +306,10 @@ CODING_APP_DISPLAY_NAMES: dict[str, str] = {
     "vscode": "VS Code",
     "visual studio code": "VS Code",
     "code - insiders": "VS Code",
+    "t3 code": "T3 Code",
+    "t3 code (alpha)": "T3 Code",
+    "opencode": "OpenCode",
+    "claude code": "Claude Code",
     "nvim": "Neovim",
     "neovim": "Neovim",
     "jupyter": "Jupyter",
@@ -331,6 +340,7 @@ AI_CHAT_DISPLAY_RULES: list[tuple[str, str]] = [
 AI_CHAT_APP_DISPLAY_NAMES: dict[str, str] = {
     "claude": "Claude",
     "chatgpt": "ChatGPT",
+    "com.openai.chatgpt": "ChatGPT",
 }
 
 

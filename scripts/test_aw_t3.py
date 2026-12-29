@@ -21,7 +21,7 @@ class T3ActivityTests(unittest.TestCase):
                     "duration": 3600.0,
                 }
                 data = {
-                    "aw-watcher-web_test": [dict(event, data={"url": url})],
+                    "aw-watcher-web-firefox_test": [dict(event, data={"url": url})],
                     "aw-watcher-afk_test": [dict(event, data={"status": "not-afk"})],
                     "aw-watcher-window_test": [dict(event, data={"app": "firefox"})],
                 }
