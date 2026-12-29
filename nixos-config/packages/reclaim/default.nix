@@ -19,6 +19,6 @@ writeShellApplication {
     uv
   ];
   text = ''
-    exec ${python3}/bin/python3 -B ${../../../scripts/reclaim}/reclaim "$@"
+    exec ${python3}/bin/python3 -B ${../../scripts/reclaim}/reclaim "$@"
   '';
 }
