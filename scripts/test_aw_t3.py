@@ -1,5 +1,4 @@
 import unittest
-from itertools import product
 
 from aw_common import get_browser_dev_tool_name
 from aw_notion_sync import compute_hourly_stats, determine_hourly_select_value
@@ -8,9 +7,15 @@ from aw_analytics_export import aggregate_day_data
 
 class T3ActivityTests(unittest.TestCase):
     def test_t3_https_counts_as_development(self):
-        for host, port in product(("sleeper-service", "contents-may-differ"), ("", ":443")):
-            with self.subTest(host=host, port=port):
-                url = f"https://{host}.inanga-kardashev.ts.net{port}/session/123"
+        for authority in (
+            "sleeper-service.inanga-kardashev.ts.net",
+            "sleeper-service.inanga-kardashev.ts.net:443",
+            "contents-may-differ.inanga-kardashev.ts.net",
+            "contents-may-differ.inanga-kardashev.ts.net:443",
+            "contents-may-differ.inanga-kardashev.ts.net:9443",
+        ):
+            with self.subTest(authority=authority):
+                url = f"https://{authority}/session/123"
                 event = {
                     "timestamp": "2026-07-02T10:00:00+08:00",
                     "duration": 3600.0,
@@ -30,6 +35,7 @@ class T3ActivityTests(unittest.TestCase):
         for url in (
             "https://sleeper-service.inanga-kardashev.ts.net:8779/",
             "https://sleeper-service.inanga-kardashev.ts.net:8443/",
+            "https://sleeper-service.inanga-kardashev.ts.net:9443/",
             "https://contents-may-differ.inanga-kardashev.ts.net:8443/",
             "https://contents-may-differ.inanga-kardashev.ts.net:3000/",
             "https://contents-may-differ.inanga-kardashev.ts.net:8779/",

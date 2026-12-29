@@ -21,6 +21,10 @@ TARGET_TZ = ZoneInfo(os.getenv("TARGET_TZ", "Asia/Singapore"))
 WATCHER_BUCKET_PREFIXES = ("aw-watcher-window", "aw-watcher-web", "aw-watcher-afk")
 
 
+class SnapshotError(ValueError):
+    """Only fixed, public-safe diagnostics belong in the sync log."""
+
+
 def count_events(data):
     return sum(len(events) for events in data.values())
 
@@ -94,6 +98,8 @@ def get_aw_data(target_date=None):
     resp = requests.get(f"{base_url}/buckets", timeout=30)
     resp.raise_for_status()
     buckets = resp.json()
+    if not isinstance(buckets, dict):
+        raise SnapshotError("Invalid ActivityWatch bucket map")
 
     target_data = {}
 
@@ -110,7 +116,7 @@ def get_aw_data(target_date=None):
         response.raise_for_status()
         events = response.json()
         if not isinstance(events, list):
-            raise ValueError("Invalid ActivityWatch event list")
+            raise SnapshotError("Invalid ActivityWatch event list")
         return events
 
     selected_bucket_ids = []
@@ -184,7 +190,7 @@ def sync_to_sleeper_service(data, target_date=None):
         return result.returncode == 0
 
 
-if __name__ == "__main__":
+def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Push ActivityWatch data to sleeper-service")
     parser.add_argument(
         "date",
@@ -197,10 +203,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Push yesterday's data",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     today = datetime.now(TARGET_TZ).date()
     yesterday = today - timedelta(days=1)
+    automatic = not args.yesterday and not args.date
     if args.yesterday:
         dates = [yesterday]
     elif args.date:
@@ -216,13 +223,19 @@ if __name__ == "__main__":
             if not count_events(data):
                 print(f"No ActivityWatch events found for {day}.")
                 continue
-            if len(dates) > 1 and day == yesterday:
+            if automatic and day == yesterday:
                 host = export_hostname(data)
                 if not all(data.get(f"aw-watcher-{kind}_{host}") for kind in ("window", "afk")):
-                    raise ValueError("Incomplete desktop snapshot")
+                    raise SnapshotError("Incomplete desktop snapshot")
             if not sync_to_sleeper_service(data, day):
+                print(f"Sync failed for {day}: rsync failed")
                 failed = True
         except (OSError, ValueError, requests.RequestException) as error:
-            print(f"Sync failed for {day}: {type(error).__name__}")
+            reason = str(error) if isinstance(error, SnapshotError) else type(error).__name__
+            print(f"Sync failed for {day}: {reason}")
             failed = True
-    raise SystemExit(int(failed))
+    return int(failed)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
