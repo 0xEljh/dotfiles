@@ -25,6 +25,7 @@ Each folder in [ai-tools/shared/skills/](ai-tools/shared/skills/) contains a sel
 
 Several standalone tools in [scripts/](scripts/) and [nixos-config/packages/](nixos-config/packages/) support the agent workflow and can be copied on their own.
 
+- [reclaim](scripts/reclaim/) scans Linux disk usage and runs a recommended cleanup batch. Agents get JSON and `--apply`. A terminal offers the same batch with one confirmation.
 - [notion_cat.py](scripts/notion_cat.py) publishes Markdown files to Notion as a standalone `uv` script. It handles local images and self-contained HTML artifacts, and supports `--dry-run` checks without credentials.
 - [mermaid-check](nixos-config/packages/mermaid-check/) validates Mermaid diagrams from files, Markdown fences, or stdin. It supports full headless Chromium rendering, fast syntax checks, and Pele mode without installing npm packages in every repository.
 - [opencode-claude-agent](nixos-config/packages/opencode-claude-agent/) routes OpenCode review agents through the Claude Agent SDK. In the other direction, [opencode-bridge.mjs](ai-tools/claude-code/mcp/opencode-bridge.mjs) exposes OpenCode as an MCP server so Claude Code can delegate design-doc implementation.

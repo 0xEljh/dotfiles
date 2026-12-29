@@ -1,0 +1,236 @@
+#!/usr/bin/env -S python3 -B
+"""Scan by default; apply the same selection from the wizard or a headless caller."""
+
+import argparse
+from datetime import datetime, timezone
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+from cleaners import CLEANERS, QUICK
+from core import ERRORS, Inventory, activity, explain, owned, require
+
+
+STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "reclaim"
+
+
+def disk():
+    usage = shutil.disk_usage(Path.home())
+    return dict(
+        path=str(Path.home()), total_bytes=usage.total, available_bytes=usage.free, used_bytes=usage.used
+    )
+
+
+def display(size):
+    return f"{size / 2**30:.2f} GiB"
+
+
+def history():
+    for file in sorted(STATE.glob("*.jsonl"), reverse=True):
+        with file.open() as stream:
+            report = None
+            for line in stream:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    break
+                if report is None:
+                    report = event
+                elif "action" in event:
+                    report["results"].append(event["action"])
+                elif "outcome" in event:
+                    report["results"][-1].update(event["outcome"])
+                else:
+                    report.update(event)
+            if report and report.get("status") == "running":
+                try:
+                    fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    report["status"] = "interrupted"
+                except BlockingIOError:
+                    pass
+            yield report or {"status": "unreadable", "log": str(file)}
+
+
+def apply(selected, inventory):
+    STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    require(not owned(STATE).st_mode & 0o077, "state directory must be private (0700)")
+    with (STATE / "apply.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        start = datetime.now(timezone.utc).isoformat()
+        path = STATE / f"{start}.jsonl"
+        report = dict(
+            mode="apply",
+            started=start,
+            status="running",
+            log=str(path),
+            before=disk(),
+            results=[],
+            errors=inventory.errors,
+            preserved=inventory.preserved,
+        )
+        with path.open("x") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+
+            def save(event):
+                print(json.dumps(event), file=stream, flush=True)
+                os.fsync(stream.fileno())
+
+            save(report)
+            for item, action in selected:
+                result = dict(item, status="unknown")
+                report["results"].append(result)
+                save({"action": result})
+                try:
+                    require(action.inspect(activity()) == item, "selection changed")
+                    action.execute(action.target, item)
+                    outcome = {"status": "done"}
+                except ERRORS as e:
+                    outcome = dict(status="failed", error=explain(e))
+                result.update(outcome)
+                save({"outcome": outcome})
+            after = disk()
+            failed = inventory.errors or any(r["status"] != "done" for r in report["results"])
+            end = dict(
+                after=after,
+                status="partial" if failed else "complete",
+                delta_bytes=after["available_bytes"] - report["before"]["available_bytes"],
+            )
+            report.update(end)
+            save(end)
+        return report
+
+
+def summary(selected, inventory):
+    lines = [f"{display(disk()['available_bytes'])} available on the home filesystem"]
+    for category in CLEANERS:
+        group = [x for x, _ in selected if x["category"] == category]
+        if group:
+            size = sum(x.get("bytes", 0) for x in group)
+            estimate = display(size) if "bytes" in group[0] else group[0]["reason"]
+            lines.append(f"{category:10} {len(group):4}   {estimate}")
+    other = len(inventory.actions) - len(selected)
+    lines.append(
+        f"{other} unselected · {len(inventory.preserved)} preserved · {len(inventory.errors)} unavailable"
+    )
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--scan", action="store_true", help="full inventory only, including optional actions"
+    )
+    mode.add_argument(
+        "--apply", action="store_true", help="execute recommended actions or exact IDs without prompting"
+    )
+    mode.add_argument("--history", action="store_true", help="list previous runs, newest first")
+    parser.add_argument(
+        "--only", choices=CLEANERS, action="append", help="restrict categories (repeatable)"
+    )
+    parser.add_argument(
+        "--quick",
+        action="store_true",
+        help="routine categories only (default unless --scan, --id or --only)",
+    )
+    parser.add_argument(
+        "--id", action="append", help="replace recommendations with these exact action IDs (repeatable)"
+    )
+    parser.add_argument(
+        "--json", action="store_true", help="machine output; defaults to scan, never prompts"
+    )
+    args = parser.parse_args()
+    machine = args.json or not (sys.stdin.isatty() and sys.stdout.isatty())
+    if args.history:
+        if args.id or args.only or args.quick:
+            parser.error("--history does not accept selection options")
+        runs = list(history())
+        if machine:
+            print(json.dumps({"runs": runs}))
+        else:
+            for r in runs:
+                print(r.get("started", "?"), r["status"], display(r.get("delta_bytes", 0)), r["log"])
+        return 0
+
+    quick = args.quick or not (args.scan or args.id or args.only)
+    scoped = [key.partition("-")[0] for key in args.id or []]
+    require(all(name in CLEANERS for name in scoped), "unknown ID; scan again")
+    categories = list(dict.fromkeys(args.only or scoped or (QUICK if quick else CLEANERS)))
+    if quick and set(categories) - set(QUICK):
+        parser.error("--quick excludes git, temp and splice")
+    if not machine:
+        print("Scanning " + ", ".join(categories) + "…", flush=True)
+    inv = Inventory()
+    for name in categories:
+        try:
+            CLEANERS[name](inv, quick)
+        except ERRORS as e:
+            if name == "docker" and not (args.only or args.id):
+                inv.keep(name, "local daemon", explain(e))
+            else:
+                inv.errors.append(dict(category=name, error=explain(e)))
+    if args.id:
+        missing = sorted(set(args.id) - inv.actions.keys())
+        require(not missing, f"unknown or stale IDs: {', '.join(missing)}; scan again")
+        selected = [inv.actions[key] for key in dict.fromkeys(args.id)]
+    else:
+        selected = [pair for pair in inv.actions.values() if pair[0]["recommended"]]
+    plan = dict(
+        mode="scan",
+        disk=disk(),
+        categories=categories,
+        actions=[item for item, _ in inv.actions.values()],
+        selected=[item["id"] for item, _ in selected],
+        preserved=inv.preserved,
+        observations=inv.observations,
+        errors=inv.errors,
+    )
+    if not args.apply and (args.scan or machine or not selected):
+        if machine:
+            print(json.dumps(plan))
+        else:
+            print(summary(selected, inv))
+            for item in plan["actions"]:
+                print(
+                    item["id"],
+                    "*" if item["recommended"] else " ",
+                    ascii(item["target"]),
+                    item["reason"],
+                )
+            for error in inv.errors:
+                print(ascii(error))
+            print("Use --id ID to select an action, or --json for all findings.")
+        return int(bool(inv.errors))
+    if not args.apply:
+        wizard = Path(__file__).resolve().with_name("wizard.sh")
+        details = "\n".join(f"{ascii(item['target'])}: {item['reason']}" for item, _ in selected)
+        decision = subprocess.run(["bash", wizard, summary(selected, inv), details])
+        if decision.returncode:
+            return 0 if decision.returncode == 10 else decision.returncode
+    report = apply(selected, inv)
+    if machine:
+        print(json.dumps(report))
+    else:
+        print(
+            f"{report['status']}: {display(report['delta_bytes'])} net change, "
+            f"{display(report['after']['available_bytes'])} available"
+        )
+        print(report["log"])
+        for result in report["results"]:
+            if result["status"] == "failed":
+                print(ascii(result["target"]), ascii(result["error"]))
+        for error in inv.errors:
+            print(ascii(error))
+    return int(report["status"] != "complete")
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except ERRORS as error:
+        print(json.dumps(dict(status="error", error=explain(error))))
+        sys.exit(1)

@@ -96,4 +96,6 @@ with pkgs; [
   python3Packages.huggingface-hub
 
   sops
+] ++ lib.optionals stdenv.hostPlatform.isLinux [
+  (pkgs.callPackage ../../packages/reclaim { })
 ]
