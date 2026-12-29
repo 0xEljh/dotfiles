@@ -33,8 +33,8 @@ SAA_STATES = {
 }
 
 
-def _iso_utc(moment: datetime) -> str:
-    return moment.astimezone(timezone.utc).isoformat(timespec="seconds")
+def _iso_utc(moment: datetime, *, precise: bool = False) -> str:
+    return moment.astimezone(timezone.utc).isoformat(timespec="auto" if precise else "seconds")
 
 
 @dataclass(frozen=True)
@@ -106,25 +106,31 @@ def normalize_macrodroid(
 
 
 APPLESS_PHONE_EVENTS = {"screen_on", "screen_off", "unlocked"}
+T3_CODE_PACKAGE = "com.t3tools.t3code"
 
 
 def normalize_phone(
     payload: dict, received_at: datetime, default_tz: ZoneInfo
 ) -> LifeEvent:
-    event = payload.get("event") or "app_foreground"
-    app = payload.get("app")
+    event = payload.get("event", "app_foreground")
+    kept = {"event": event, "value1": event}
     if event == "app_foreground":
+        app = payload.get("app")
         if not isinstance(app, str) or not app:
             raise ValueError("app_foreground payload missing 'app'")
-    elif event not in APPLESS_PHONE_EVENTS:
+        package = payload.get("package")
+        # Both reports classify the stored app name. Chrome's WebAPK stub can
+        # have the same name as the native app, but cannot identify the next tab.
+        if package == T3_CODE_PACKAGE:
+            app = "T3 Code"
+        elif app.lower().removesuffix(".exe") in {"t3 code", "t3 code (alpha)"}:
+            app = "Other app"
+        # Keep same-second switches distinct in the redelivery key.
+        kept["app"] = kept["value1"] = app
+        if isinstance(package, str) and package:
+            kept["package"] = package
+    elif not isinstance(event, str) or event not in APPLESS_PHONE_EVENTS:
         raise ValueError(f"unsupported phone event: {event!r}")
-    # value1 keeps same-second app switches distinct in the redelivery key.
-    kept: dict = {"event": event, "value1": app if app else event}
-    if isinstance(app, str) and app:
-        kept["app"] = app
-    package = payload.get("package")
-    if isinstance(package, str) and package:
-        kept["package"] = package
     observed = received_at
     ts = payload.get("ts")
     if isinstance(ts, str) and ts:
@@ -191,6 +197,9 @@ class LifeEventsDB:
         self.conn.executescript(SCHEMA)
 
     def insert(self, event: LifeEvent) -> bool:
+        # Preserve rapid phone transitions even when two apps change in the
+        # same second. The redelivery key still uses whole seconds.
+        observed = _iso_utc(event.observed_at, precise=event.source == "phone")
         with self.conn:
             cur = self.conn.execute(
                 "INSERT OR IGNORE INTO life_events"
@@ -200,7 +209,7 @@ class LifeEventsDB:
                     event.event_id,
                     event.source,
                     event.event_type,
-                    _iso_utc(event.observed_at),
+                    observed,
                     event.state,
                     json.dumps(event.payload, default=str),
                     _iso_utc(datetime.now(timezone.utc)),
@@ -216,7 +225,8 @@ class LifeEventsDB:
         event_types: Iterable[str] | None = None,
     ) -> list[LifeEvent]:
         query = "SELECT * FROM life_events WHERE observed_at >= ? AND observed_at < ?"
-        params: list = [_iso_utc(start), _iso_utc(end)]
+        precise = source is None or source == "phone"
+        params: list = [_iso_utc(start, precise=precise), _iso_utc(end, precise=precise)]
         if source:
             query += " AND source = ?"
             params.append(source)

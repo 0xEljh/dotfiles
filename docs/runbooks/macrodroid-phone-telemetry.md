@@ -12,9 +12,13 @@ https://hooks.0xeljh.com/ingest/phone/<TOKEN>
 - `<TOKEN>` is `LIFE_INGEST_TOKEN` (from sops `telegram-bot.env`; do not paste it
   into anything shared).
 - Method **POST**, header `Content-Type: application/json`.
-- `ts` is **optional** — omit it and the server stamps receive time, which is
-  fine since events arrive in near-real-time. Include it only if you want exact
-  phone-clock timestamps (ISO-8601, e.g. `2026-06-28T21:05:00`).
+- `ts` is optional. Without it the server uses receive time. If you queue
+  events or retry deliveries, capture an ISO 8601 timestamp at the trigger
+  (for example, `2026-06-28T21:05:00.125+08:00`). Reuse it on retries so the
+  server can recognize duplicates and order delayed transitions.
+  The server keeps fractions of a second for ordering. It still treats two
+  launches of the same app in one second as a retry. A switch away and back
+  that fast can lose the second launch. Exact ties have no reliable order.
 
 Exempt MacroDroid from battery optimization (Settings → Battery → Unrestricted),
 or Android will throttle the triggers.
@@ -33,8 +37,8 @@ or Android will throttle the triggers.
 
 Insert MacroDroid's magic-text variables for the launched app's **name** and
 **package** (names vary by trigger — e.g. `[app_name]` / the package variable the
-*Application Launched* trigger exposes). `app` is **required**; `package` is
-optional but improves launcher/system-UI filtering.
+*Application Launched* trigger exposes). `app` is required. Include `package`
+to identify T3 Code and filter launchers and system UI.
 
 ## Macro 2 — Screen on/off
 
@@ -51,6 +55,53 @@ optional but improves launcher/system-UI filtering.
 ```
 
 ---
+
+## Measure T3 Code on Android
+
+1. Install [T3 Code by T3 Tools](https://play.google.com/store/apps/details?id=com.t3tools.t3code).
+   Open it from Google Play to distinguish it from the Chrome shortcut.
+2. Connect the phone to Tailscale. In the app, add the existing server with
+   a fresh [manual pairing link or QR code](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/remote-access.md).
+   Keep the link private. Open an existing thread to check the connection.
+3. Use this app for reading and writing. Keep the two macros above.
+   Check that **All applications** includes the newly installed app. The
+   foreground macro must send the actual package for each app, never a
+   hard-coded value. No extra trigger, page title, or URL is needed.
+
+Only the native package `com.t3tools.t3code` earns the `T3 Code` label on
+new events. The shortcut can briefly report the same name before handing
+control to Chrome. Such launches appear as `Other app`. Chrome stays Chrome.
+
+### Check a reading session
+
+Read in the native app for two minutes without sending a prompt. Switch to
+Chrome for one minute. Return to the native app for one minute, then turn
+the screen off for one minute. On the ingest host, run:
+
+```sh
+sqlite3 -readonly ~/.local/state/personal-telegram-bot/life_events.sqlite3 <<'SQL'
+SELECT strftime('%H:%M:%f', observed_at) AS utc,
+       CASE
+         WHEN event_type != 'app_foreground' THEN event_type
+         WHEN payload_json ->> 'package' = 'com.t3tools.t3code'
+           THEN CASE WHEN payload_json ->> 'app' = 'T3 Code'
+                     THEN 'native T3 Code' ELSE 'check ingest label' END
+         WHEN payload_json ->> 'package' = 'com.android.chrome' THEN 'Chrome'
+         ELSE 'other switch'
+       END
+FROM life_events
+WHERE source = 'phone' AND observed_at >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-7 minutes')
+ORDER BY observed_at, rowid;
+SQL
+```
+
+Look for `native T3 Code`, `Chrome`, `native T3 Code`, then `screen_off`.
+With no intervening switches, expect about three minutes of T3 Code and
+one minute of Chrome. Screen-off time earns nothing. If the native rows
+are missing, check the launch icon and Macro 1's package variable.
+After unlocking, counting resumes on a fresh foreground event. If needed,
+switch away and back. A missing end event can count up to one hour, or
+to the end of the hour for the last event in the query.
 
 ## Verify
 

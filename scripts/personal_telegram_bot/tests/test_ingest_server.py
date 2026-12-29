@@ -2,7 +2,7 @@ import http.client
 import json
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -103,6 +103,30 @@ def test_duplicate_delivery_is_idempotent(server):
     assert first == {"stored": True}
     assert second == {"stored": False}
     assert len(_stored(server)) == 1
+
+
+def test_phone_identifies_native_t3_by_package_and_bounds_reading(server):
+    from personal_telegram_bot.providers.phone_usage import phone_hours_for_date
+
+    def send(stamp, **fields):
+        status, body = _request(server, "POST", f"/ingest/phone/{TOKEN}", {"ts": stamp, **fields})
+        assert status == 200
+        return body["stored"]
+
+    native = {"app": "Localized name", "package": "com.t3tools.t3code"}
+    assert send("2026-12-28T10:00:00Z", event="app_foreground", **native, url="https://example.org/private")
+    assert send("2026-12-28T10:15:00Z", app="Chrome", package="com.android.chrome")
+    assert not send("2026-12-28T10:00:00Z", **native)
+    assert send("2026-12-28T10:20:00Z", **native)
+    assert send("2026-12-28T10:22:00Z", event="screen_off", **native)
+
+    assert "url" not in _stored(server)[0].payload
+    db = LifeEventsDB(server.db_path)
+    try:
+        hours = phone_hours_for_date(db, date(2026, 12, 28), ZoneInfo("UTC"))
+    finally:
+        db.close()
+    assert hours == {10: {"T3 Code": 17 * 60, "Chrome": 5 * 60}}
 
 
 def test_owntracks_transition_stored_and_returns_array(server):

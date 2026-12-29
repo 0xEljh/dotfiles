@@ -61,6 +61,51 @@ def test_normalize_phone_distinct_apps_same_second_are_distinct():
     assert a.event_id != b.event_id
 
 
+@pytest.mark.parametrize(
+    ("app", "package"),
+    [
+        ("T3 Code", None),
+        ("T3 Code", "com.android.chrome"),
+        ("T3 Code", "org.chromium.webapk.example"),
+        ("T3 Code (Alpha)", "com.t3tools.t3code.preview"),
+    ],
+)
+def test_t3_display_name_alone_is_not_native_foreground(app, package):
+    when = datetime(2026, 12, 28, 10, tzinfo=TZ)
+    event = normalize_phone({"app": app, "package": package}, when, TZ)
+    assert event.payload["app"] == "Other app"
+
+
+@pytest.mark.parametrize("event", [None, "", False, [], {"name": "app_foreground"}])
+def test_explicit_invalid_event_cannot_start_native_app(event):
+    with pytest.raises(ValueError):
+        normalize_phone(
+            {"event": event, "app": "T3 Code", "package": "com.t3tools.t3code"},
+            datetime(2026, 12, 28, 10, tzinfo=UTC),
+            UTC,
+        )
+
+
+def test_phone_orders_rapid_unstamped_transitions_and_clips_fractional_queries(tmp_path):
+    start = datetime(2026, 12, 28, 10, tzinfo=UTC)
+    # A whole-second row has the same representation as existing records.
+    screen = normalize_phone({"event": "screen_on"}, start, UTC)
+    launch = normalize_phone(
+        {"app": "T3 Code", "package": "com.t3tools.t3code"},
+        start.replace(microsecond=125000),
+        UTC,
+    )
+    switch = normalize_phone({"app": "Chrome"}, start.replace(microsecond=875000), UTC)
+    off = normalize_phone({"event": "screen_off"}, start.replace(minute=2), UTC)
+    db = _db(tmp_path, [screen, switch, launch, off])
+    try:
+        assert db.events_between(start, launch.observed_at, source="phone") == [screen]
+        assert db.events_between(launch.observed_at, switch.observed_at) == [launch]
+        assert phone_hours_for_date(db, start.date(), UTC) == {10: {"T3 Code": 0.75, "Chrome": 119.125}}
+    finally:
+        db.close()
+
+
 def test_phone_reducer_pairs_durations_with_dangling_cap(tmp_path):
     db = _db(
         tmp_path,
