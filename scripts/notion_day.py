@@ -48,25 +48,27 @@ def write_day_page(
 ) -> str:
     page_id = ensure_page(notion, date_str)
 
-    # Without a successful read we cannot safely distinguish an empty hour from a manual tag.
-    existing_props = notion.pages.retrieve(page_id=page_id)["properties"]
     failures = []
-    select_updates: dict = {}
-    chosen: dict = {}
-    number_props: dict = {}
-    blocks: list = []
-
+    contributions = []
     for contribute in contributors:
         name = getattr(contribute, "__name__", repr(contribute))
         try:
-            contribution = contribute(date_str)
+            contributions.append(contribute(date_str))
         except Exception as exc:
             failures.append(exc)
             print(
                 f"[day-page] contributor {name} failed for {date_str}: "
                 f"{type(exc).__name__}: {exc}"
             )
-            continue
+
+    # Include manual edits made while collecting activity and sleep. A failed
+    # read must abort before any property updates or table replacement.
+    existing_props = notion.pages.retrieve(page_id=page_id)["properties"]
+    select_updates: dict = {}
+    chosen: dict = {}
+    number_props: dict = {}
+    blocks: list = []
+    for contribution in contributions:
         merge_hour_tags(select_updates, chosen, contribution.hour_tags, existing_props)
         number_props.update(contribution.number_props)
         blocks.extend(contribution.blocks)
@@ -77,6 +79,9 @@ def write_day_page(
 
     # Notion rejects the entire update if one property is missing from the database.
     for prop_name, value in number_props.items():
+        # A recorded duration (including zero) may be a manual correction.
+        if (existing_props.get(prop_name) or {}).get("number") is not None:
+            continue
         try:
             notion.pages.update(page_id=page_id, properties={prop_name: {"number": value}})
             print(f"[day-page] set {prop_name} = {value}")

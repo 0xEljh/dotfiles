@@ -32,7 +32,7 @@ NOTION_DATASOURCE_ID = os.getenv("NOTION_TIME_ACCOUNTING_DATASOURCE_ID")
 FREEZE_HOURS = int(os.getenv("FREEZE_HOURS", "2"))
 
 SLEEP_HOURS_PROPERTY = "Sleep Hours"  # number property — add it to the database once
-BIO_HOUR_VALUE = "bio"  # hourly select option for sleep (Notion auto-creates it)
+BIO_HOUR_VALUE = "Bio"  # Exact select name used by the journal's day formulas.
 
 OLD_HEADINGS = ["Hour", "Active", "Dev Tools", "Planning", "Top Apps", "Top Sites"]
 HEADINGS = ["Hour", "Active", "Dev", "Design", "Other active", "Top Apps", "Top Sites"]

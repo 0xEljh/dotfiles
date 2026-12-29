@@ -120,7 +120,7 @@ def app_signal(raw, title="", *, phone=False):
         return Signal("chat", aw.ai_chat_app_display_name(name), app)
     if name in aw.PLANNING_APPS:
         return Signal("plan", name.title(), app)
-    if not phone and (name in aw.TERMINAL_APPS or name == "wezterm-gui"):
+    if not phone and name in aw.TERMINAL_APPS:
         return Signal("dev", aw.detect_terminal_tool(title) or "Terminal", app)
     if name in aw.CODING_APPS or (phone and name in aw.PHONE_CODING_APPS):
         tool = "GitHub" if name == "github" else aw.coding_app_display_name(name)
@@ -139,14 +139,18 @@ def desktop_signal(bucket, data):
         return app_signal(app, data.get("title") or "")
     if bucket.startswith("aw-watcher-web-"):
         family = bucket.split("_", 1)[0].removeprefix("aw-watcher-web-")
-        url = data.get("url") or ""
+        url = data.get("url")
+        if not isinstance(url, str) or not url.strip():
+            return Signal("other", family=family)
         try:
-            site = urlparse(url).hostname or ""
-            chat = aw.match_ai_chat_site(site)
-            plan = aw.get_planning_site_name(url)
-            dev = aw.get_browser_dev_tool_name(url, data.get("title") or "")
+            parsed = urlparse(url)
+            _ = parsed.port  # Invalid ports raise only on access.
         except ValueError:
             return Signal("other", family=family)
+        site = parsed.hostname or ""
+        chat = aw.match_ai_chat_site(site)
+        plan = aw.get_planning_site_name(url)
+        dev = aw.get_browser_dev_tool_name(url, data.get("title") or "")
         kind = "chat" if chat else "plan" if plan else "dev" if dev else "other"
         return Signal(kind, chat or plan or dev or "", family=family, site=site)
     return None

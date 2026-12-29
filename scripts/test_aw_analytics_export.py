@@ -111,6 +111,18 @@ class PhoneAggregationTests(unittest.TestCase):
 
 
 class ActivityTaxonomyTests(unittest.TestCase):
+    def test_windows_wezterm_is_a_development_terminal(self):
+        data = with_not_afk({
+            "aw-watcher-window_test": [{
+                "timestamp": "2026-07-02T10:00:00+08:00",
+                "duration": 600.0,
+                "data": {"app": "wezterm-gui.exe", "title": "Claude Code"},
+            }]
+        })
+        self.assertEqual(
+            {"Claude Code": 600}, aw_analytics_export.aggregate_day_data(data)["dev_tools"]
+        )
+
     def test_devin_counts_as_dev_tool_while_claude_counts_as_ai_planning(self) -> None:
         aggregate = aw_analytics_export.aggregate_day_data(
             with_not_afk({
