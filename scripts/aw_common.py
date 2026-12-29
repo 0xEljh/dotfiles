@@ -73,6 +73,7 @@ CODING_APPS = {
     "warp",
     "hyper",
     "wezterm",
+    "wezterm-gui",
     "windowsterminal",
     "powershell",
     "pwsh",
@@ -120,6 +121,7 @@ TERMINAL_APPS = {
     "warp",
     "hyper",
     "wezterm",
+    "wezterm-gui",
     "gnome-terminal",
     "konsole",
     "xterm",
@@ -181,6 +183,8 @@ AI_CHAT_SITES = {
 AI_CHAT_APPS = {
     "claude",
     "chatgpt",
+    "t3 chat",
+    "t3.chat",
 }
 
 PLANNING_APPS = {
@@ -220,6 +224,7 @@ DEV_TOOL_SITES = {
 
 PLANNING_SITES = {
     "notion.so": "Notion",
+    "notion.com": "Notion",
     "docs.google.com": "Google Docs",
     "drive.google.com": "Google Drive",
     "drive.usercontent.google.com": "Google Drive",
@@ -341,6 +346,8 @@ AI_CHAT_APP_DISPLAY_NAMES: dict[str, str] = {
     "claude": "Claude",
     "chatgpt": "ChatGPT",
     "com.openai.chatgpt": "ChatGPT",
+    "t3 chat": "T3",
+    "t3.chat": "T3",
 }
 
 
@@ -485,7 +492,7 @@ def phone_app_category(app: str) -> str | None:
 
 
 def detect_terminal_tool(title: str) -> str | None:
-    title_lower = title.lower()
+    title_lower = title.lower() if isinstance(title, str) else ""
     for pattern, tool_name in TERMINAL_TOOL_PATTERNS.items():
         if pattern in title_lower:
             return tool_name
@@ -497,7 +504,10 @@ def is_domain_or_subdomain(hostname: str, domain: str) -> bool:
         return False
     hostname = hostname.lower()
     domain = domain.lower()
-    return hostname == domain or hostname.endswith(f".{domain}")
+    if hostname == domain:
+        return True
+    # urlparse accepts malformed hosts such as "bad host.notion.com".
+    return hostname.endswith(f".{domain}") and bool(re.fullmatch(r"[\w-]+(?:\.[\w-]+)*", hostname))
 
 
 def is_docs_subdomain(hostname: str) -> bool:
@@ -539,7 +549,7 @@ def get_browser_dev_tool_name(url: str, title: str = "") -> str | None:
     parsed_url = urlparse(url)
     hostname = (parsed_url.hostname or "").lower()
     path = (parsed_url.path or "").lower()
-    title_lower = title.lower()
+    title_lower = title.lower() if isinstance(title, str) else ""
 
     if hostname == T3_CODE_HOST and parsed_url.port == T3_CODE_PORT:
         return "T3 Code"

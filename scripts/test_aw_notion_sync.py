@@ -154,8 +154,8 @@ class ContributorSeamTests(unittest.TestCase):
 
         self.assertTrue(result)
         hourly_update = next(u for u in notion.updates if "00:00" in u)
-        self.assertEqual({"select": {"name": "bio"}}, hourly_update["00:00"])
-        self.assertEqual({"select": {"name": "bio"}}, hourly_update["06:00"])
+        self.assertEqual({"select": {"name": "Bio"}}, hourly_update["00:00"])
+        self.assertEqual({"select": {"name": "Bio"}}, hourly_update["06:00"])
         self.assertNotIn("07:00", hourly_update)
         prop_update = next(u for u in notion.updates if "Sleep Hours" in u)
         self.assertEqual({"number": 7.55}, prop_update["Sleep Hours"])
@@ -171,6 +171,49 @@ def event(stamp, seconds, **data):
 
 
 class JournalTests(unittest.TestCase):
+    def test_singapore_day_writes_work_and_sleep_without_replacing_manual_values(self):
+        notion = _RecordingNotion()
+        existing = {
+            "13:00": {"select": {"name": "Life Ops"}},
+            "Sleep Hours": {"number": 0},
+        }
+        desktop = {
+            "aw-watcher-afk_mac": [event("2026-07-01T00:00:00Z", 6 * 3600, status="not-afk")],
+            "aw-watcher-window_mac": [
+                event("2026-07-01T00:00:00Z", 7200, app="Zen"),
+                event("2026-07-01T04:00:00Z", 3600, app="wezterm-gui.exe", title="OpenCode"),
+                event("2026-07-01T05:00:00Z", 3600, app="Notion.exe"),
+            ],
+            "aw-watcher-web-firefox_mac": [
+                event("2026-07-01T00:00:00Z", 3600, url="https://app.notion.com/workspace"),
+                event("2026-07-01T01:00:00Z", 3600, url="https://t3.chat/"),
+            ],
+        }
+        mobile = [phone("T3 Code"), phone("Telegram", 11), phone("Notion", 12)]
+        sleep = {"sleeping_hours": [7, 10], "sleep": {"duration_hours": 7.5}}
+        with (
+            patch.object(notion.pages, "retrieve", return_value={"properties": existing}),
+            patch.object(aw_notion_sync, "load_aw_data_for_journal_day", return_value=desktop),
+            patch.object(aw_notion_sync, "load_phone_intervals", return_value=mobile),
+            patch.object(aw_notion_sync, "fetch_sleep_summary", return_value=sleep),
+        ):
+            self.assertTrue(aw_notion_sync.sync_date(date(2026, 7, 1), notion))
+        self.assertEqual([{
+            "07:00": {"select": {"name": "Bio"}},
+            "08:00": {"select": {"name": "Shallow Work"}},
+            "09:00": {"select": {"name": "Shallow Work"}},
+            "10:00": {"select": {"name": "Deep Work"}},
+        }], notion.updates)
+        rows = notion.appended[0][0]["table"]["children"]
+        cells = [[c[0]["text"]["content"] for c in r["table_row"]["cells"]] for r in rows]
+        self.assertEqual(["1h", "-", "[60m] Notion: 60m", "-"], cells[1][1:5])
+        self.assertEqual(["1h", "-", "-", "1h"], cells[4][1:5])
+        self.assertEqual(["1h", "-", "-", "1h"], cells[5][1:5])
+        self.assertEqual(
+            ["TOTAL", "6h", "[60m] T3 Code: 60m", "[180m] Notion: 120m, T3: 60m", "2h"],
+            cells[-1][:5],
+        )
+
     def test_conflicting_tabs_do_not_earn_dev_time(self):
         stamp = "2026-07-01T10:00:00+08:00"
         data = {
@@ -464,6 +507,8 @@ class PhoneClassificationTests(unittest.TestCase):
 
     def test_phone_ai_app_is_shallow_work(self):
         self.assertEqual("Shallow Work", self._classify("Claude"))
+        self.assertEqual("Shallow Work", self._classify("T3 Chat"))
+        self.assertEqual("Shallow Work", self._classify("t3.chat"))
         stats = aw_notion_sync.compute_hourly_stats({}, [phone("com.openai.chatgpt")])
         self.assertEqual({"ChatGPT": 3600}, stats[10]["planning_tools"])
 
@@ -508,12 +553,34 @@ class WebsiteClassificationTests(unittest.TestCase):
         self.assertNotIn("GitHub", stats["planning_tools"])
 
     def test_notion_web_activity_is_shallow_work(self) -> None:
-        classification, stats = self._classify(
-            "https://www.notion.so/workspace/page", "Project plan"
-        )
+        for host in ("www.notion.so", "notion.com", "app.notion.com", "www.notion.com"):
+            with self.subTest(host=host):
+                classification, stats = self._classify(f"https://{host}/workspace/page")
+                self.assertEqual("Shallow Work", classification)
+                self.assertEqual({"Notion": 3600}, stats["planning_tools"])
+                self.assertEqual({}, stats["ai_chat_time"])
 
+    def test_invalid_or_unrelated_tabs_do_not_earn_work(self):
+        for url in (
+            "https://app.notion.com.example.org/",
+            "https://notnotion.com/",
+            "https://app.notion.com:bad/",
+            "https://t3.chat:99999/",
+            "https://bad host.notion.com/",
+            "https://bad host.t3.chat/",
+            "https://web.telegram.org/",
+            42,
+        ):
+            with self.subTest(url=url):
+                classification, stats = self._classify(url, "Notion")
+                self.assertIsNone(classification)
+                self.assertEqual(3600, stats["active_time"])
+                self.assertEqual(0, stats["planning_total"])
+
+    def test_non_text_title_does_not_discard_known_foreground_activity(self):
+        classification, stats = self._classify("https://app.notion.com/", title=42)
         self.assertEqual("Shallow Work", classification)
-        self.assertEqual(3600.0, stats["planning_tools"]["Notion"])
+        self.assertEqual({"Notion": 3600}, stats["planning_tools"])
 
     def test_recent_observed_patterns_drive_hourly_classification(self) -> None:
         development = {
@@ -561,7 +628,7 @@ class _DictNotion:
 
         class _Pages:
             def retrieve(self, page_id):
-                return {"properties": existing or {}}
+                return {"properties": dict(existing or {})}
 
             def update(self, page_id, properties):
                 outer.updates.append(properties)
@@ -608,6 +675,23 @@ class WriteDayPageTests(unittest.TestCase):
         )
 
         self.assertEqual([], [u for u in notion.updates if "02:00" in u])
+
+    def test_manual_edits_during_collection_survive_the_sync(self):
+        page = {}
+        notion = _DictNotion(existing=page)
+
+        def collect(date_str):
+            page["02:00"] = {"select": {"name": "Life Ops"}}
+            page["Sleep Hours"] = {"number": 0}
+            return notion_day.Contribution(
+                hour_tags={2: ("Bio", notion_day.PRIORITY_BIO)},
+                number_props={"Sleep Hours": 7.5},
+            )
+
+        notion_day.write_day_page(
+            notion, "2026-06-14", [collect], ensure_page=_ensure, replace_blocks=_noop_blocks
+        )
+        self.assertEqual([], notion.updates)
 
     def test_failing_contributor_does_not_block_others(self):
         notion = _DictNotion()
