@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
+import pwd
 import subprocess
 from dataclasses import dataclass
 from typing import Iterable, Mapping
@@ -28,6 +30,26 @@ class Transition:
     old: str | None
     new: str
     detail: str
+
+
+def check_claude_login() -> CheckResult:
+    user = pwd.getpwuid(os.getuid())
+    name = "Claude reviewer login"
+    try:
+        proc = subprocess.run(
+            [f"/etc/profiles/per-user/{user.pw_name}/bin/claude", "auth", "status"],
+            env={"HOME": user.pw_dir, "PATH": "/run/current-system/sw/bin"},
+            capture_output=True, timeout=15,
+        )
+        status = json.loads(proc.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        status = None
+    if isinstance(status, dict):
+        if proc.returncode == 0 and status.get("loggedIn") is True and status.get("authMethod") == "claude.ai":
+            return CheckResult(name, True, "restored")
+        if status.get("loggedIn") is False or proc.returncode == 0 and status.get("loggedIn") is True:
+            return CheckResult(name, False, "Subscription login required. Run: claude auth login")
+    return CheckResult(name, False, "Could not verify login. Check: claude auth status")
 
 
 def http_status_ok(status_code: int) -> bool:

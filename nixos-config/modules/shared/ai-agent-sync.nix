@@ -7,10 +7,7 @@
 let
   cfg = config.aiTools.sharedAgents;
   claudeAgent = pkgs.callPackage ../../packages/opencode-claude-agent { };
-  package = pkgs.callPackage ../../packages/ai-agent-sync {
-    claudeAgentCatalog = "${claudeAgent}/lib/opencode-claude-agent/agent-catalog.json";
-    inherit (cfg) sourceRoot;
-  };
+  package = cfg.package;
   command = [
     "${package}/bin/ai-agents-sync"
     "--source-root"
@@ -29,6 +26,15 @@ in
       description = "Live authored AI-tools directory, containing shared and native agents.";
     };
     watch.enable = lib.mkEnableOption "automatic shared agent synchronization";
+    package = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      default = pkgs.callPackage ../../packages/ai-agent-sync {
+        claudeAgentCatalog = "${claudeAgent}/lib/opencode-claude-agent/agent-catalog.json";
+        inherit (cfg) sourceRoot;
+      };
+      description = "Shared agent sync package with the configured source root and Claude Agent catalog.";
+    };
   };
 
   config = lib.mkIf cfg.enable {

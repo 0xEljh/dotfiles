@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import socket
 import sys
 from datetime import datetime
@@ -267,6 +268,17 @@ def send_health(cfg: Config, args) -> int:
     return 0
 
 
+def _notify_claude_login(cfg: Config, args, db: StateDB) -> None:
+    from .providers.health import check_claude_login, diff_transitions
+
+    result = check_claude_login()
+    if diff_transitions(db.get_health_statuses(), [result]):
+        icon = "✅" if result.ok else "⚠️"
+        _deliver(cfg, f"{icon} {result.name} · {args.host}\n{result.detail}", args.dry_run)
+    if not args.dry_run:
+        db.set_health_status(result.name, result.status, result.detail)
+
+
 def send_disk_health(cfg: Config, args) -> int:
     from .providers.health import check_disk, diff_transitions
 
@@ -311,6 +323,9 @@ def send_disk_health(cfg: Config, args) -> int:
                 "disk-health-transitions",
                 {transition.name: f"{transition.old}->{transition.new}" for transition in transitions},
             )
+    # Share the WSL five-minute timer, without probing Claude on other bot hosts.
+    if os.environ.get("STATE_DIRECTORY") == "/var/lib/personal-telegram-bot-disk-health":
+        _notify_claude_login(cfg, args, db)
     return 0
 
 

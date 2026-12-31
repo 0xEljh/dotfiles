@@ -34,6 +34,24 @@ def args(*, force=False, dry_run=False):
     return SimpleNamespace(host="contents-may-differ", force=force, dry_run=dry_run)
 
 
+def test_host_alerts_once_per_claude_logout_and_recovers(tmp_path, monkeypatch):
+    cfg = config(tmp_path)
+    monkeypatch.setenv("STATE_DIRECTORY", "/var/lib/personal-telegram-bot-disk-health")
+    monkeypatch.setattr(health, "check_disk", lambda *_: CheckResult("disk /", True, "70% used"))
+    logged_out = SimpleNamespace(returncode=1, stdout=b'{"loggedIn":false,"email":"private"}')
+    logged_in = SimpleNamespace(returncode=0, stdout=b'{"loggedIn":true,"authMethod":"claude.ai"}')
+    replies = iter([logged_in, logged_out, logged_out, logged_in, logged_out])
+    monkeypatch.setattr(health.subprocess, "run", lambda *a, **kw: next(replies))
+    sent = []
+    monkeypatch.setattr(cli, "_deliver", lambda cfg, text, dry: sent.append(text))
+    for count in [0, 1, 1, 2, 3]:
+        cli.send_disk_health(cfg, args())
+        assert len(sent) == count
+    assert "claude auth login" in sent[0] == sent[2]
+    assert "restored" in sent[1]
+    assert "private" not in str(sent)
+
+
 def test_new_healthy_disk_is_recorded_without_alert(tmp_path, monkeypatch):
     cfg = config(tmp_path)
     sent = []
