@@ -15,6 +15,7 @@ in
     (import ./services/disk-alert.nix { inherit user; })
     (import ./services/agent-sync-alert.nix { inherit user; })
     (import ./services/pr-maintenance.nix { inherit user; })
+    ./services/page-cache-trim.nix
   ];
 
   wsl = {
