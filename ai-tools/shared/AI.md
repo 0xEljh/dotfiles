@@ -10,13 +10,14 @@
   to managing coupling, abstractions and dependencies). This is not to be
   confused with categorically favoring band-aid "quick" fixes. Solving issues at
   their root cause is part of managing long-term complexity.
-- Bias for expressiveness: we prefer to cede control to the user and provide
-  them with the means to be expressive. This means that a user should be
-  provided the means to overwrite any gates or limits that we've implemented. We
-  should also be clear on what is "advisory" (including best practices) and what
-  is a strict boundary. Users should be allowed to go pass guardrails and hit
-  big failures; we assume everyone knows what they're doing. This does not mean
-  no warnings or failure handling, but rather intentional design around these.
+- API design: bias for expressiveness. Give callers the means to express
+  their intent, even when it departs from our recommendations. Distinguish
+  advisory guardrails from strict boundaries and allow callers to override
+  the former. Trust callers to make their own trade-offs.
+- UX design: be opinionated. Make decisions on behalf of the user where
+  we have enough information to do so. Expose choices when they represent
+  meaningful differences in user intent. Every additional choice imposes
+  a cognitive cost that needs to earn its place.
 - Unless stated otherwise, backwards compatibility is NEVER a consideration.
   Assume that we are not working with a production environment and can always
   wipe all data and start afresh. No decision should be based on backwards

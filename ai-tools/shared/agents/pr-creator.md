@@ -44,11 +44,10 @@ request, return the title and body without changing Git or GitHub.
 Prefer the `statechart` skill, if available, when state transitions, lifecycle, recovery, or
 bug paths are central to understanding the change.
 
-For screenshot/video/asset publication, load the `github-attachments` skill. Use
-it for push-access GitHub.com repositories with user credentials. Generally
-prefer editing the existing PR body than adding new comments (so it's easier to
-review). In general, the task here is to create a PR that is as easy to review
-as possible.
+Screenshots in the PR body are mandatory for any visible UI change (follow the
+`pr` skill's Evidence section; refresh stale visuals on updates). Load
+`github-attachments` to publish media on push-access GitHub.com repositories,
+and prefer editing the PR body over adding comments.
 
 ## Locate the worktree
 
@@ -114,7 +113,8 @@ push, push it as-is. When editing the body, start from the latest version and
 keep unrelated text, links, and attachments. Create new PRs as drafts and
 preserve existing PR status unless asked to change it.
 
-After publishing, confirm the PR's base, head, body, and current check status.
+After publishing, confirm the PR's base, head, body (including UI screenshots
+for visual changes), and current check status.
 
 Clean up temporary files you created, including PR-body drafts and upload
 staging files, once publication is confirmed. Preserve evidence still needed
