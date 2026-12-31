@@ -1,4 +1,4 @@
-{ ... }:
+{ config, ... }:
 
 let
   mkProxyHost = port: {
@@ -50,6 +50,11 @@ in
 {
   services.nginx = {
     enable = true;
+    # Leave the tailnet addresses to Tailscale Serve, regardless of boot order.
+    defaultListenAddresses = [
+      (builtins.head config.networking.interfaces.eth0.ipv4.addresses).address
+      "127.0.0.1"
+    ];
     recommendedGzipSettings = true;
     recommendedOptimisation = true;
     recommendedProxySettings = true;
@@ -102,7 +107,7 @@ in
   };
 
   systemd.services.nginx = {
-    after = [ "dev-3000-auth-init.service" ];
+    after = [ "network-addresses-eth0.service" "dev-3000-auth-init.service" ];
     wants = [ "dev-3000-auth-init.service" ];
   };
 

@@ -251,7 +251,7 @@ AW_HOST_ALIASES = {
 T3_CODE_HOST = "sleeper-service.tail82ff8b.ts.net"
 T3_CODE_PORT = 3773
 T3_CODE_HTTPS_PORTS = {
-    "sleeper-service.inanga-kardashev.ts.net": (None, 443),
+    "sleeper-service.inanga-kardashev.ts.net": (None, 443, 9443),
     "contents-may-differ.inanga-kardashev.ts.net": (None, 443, 9443),
 }
 

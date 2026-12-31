@@ -42,6 +42,17 @@ def check_systemd_unit(unit: str) -> CheckResult:
         timeout=30,
     )
     state = proc.stdout.strip() or proc.stderr.strip() or "unknown"
+    if unit == "nginx.service" and state == "active":
+        # Type=simple reports active before bind(). The www redirect is served
+        # by nginx itself, so a failed upstream cannot mask listener readiness.
+        try:
+            response = httpx.head(
+                "https://www.0xeljh.com/", timeout=5, follow_redirects=False, trust_env=False
+            )
+        except httpx.HTTPError as exc:
+            return CheckResult(unit, False, f"HTTPS: {type(exc).__name__}")
+        if response.status_code != 301 or response.headers.get("location") != "https://0xeljh.com/":
+            return CheckResult(unit, False, f"Unexpected HTTPS response: {response.status_code}")
     return CheckResult(name=unit, ok=state == "active", detail=state)
 
 

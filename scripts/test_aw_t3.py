@@ -10,6 +10,7 @@ class T3ActivityTests(unittest.TestCase):
         for authority in (
             "sleeper-service.inanga-kardashev.ts.net",
             "sleeper-service.inanga-kardashev.ts.net:443",
+            "sleeper-service.inanga-kardashev.ts.net:9443",
             "contents-may-differ.inanga-kardashev.ts.net",
             "contents-may-differ.inanga-kardashev.ts.net:443",
             "contents-may-differ.inanga-kardashev.ts.net:9443",
@@ -35,7 +36,6 @@ class T3ActivityTests(unittest.TestCase):
         for url in (
             "https://sleeper-service.inanga-kardashev.ts.net:8779/",
             "https://sleeper-service.inanga-kardashev.ts.net:8443/",
-            "https://sleeper-service.inanga-kardashev.ts.net:9443/",
             "https://contents-may-differ.inanga-kardashev.ts.net:8443/",
             "https://contents-may-differ.inanga-kardashev.ts.net:3000/",
             "https://contents-may-differ.inanga-kardashev.ts.net:8779/",

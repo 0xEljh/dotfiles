@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import httpx
+
 from personal_telegram_bot.providers.health import (
     CheckResult,
     check_disk,
@@ -36,6 +38,25 @@ def test_ok_to_fail_notifies():
 def test_fail_to_ok_notifies_recovery():
     transitions = diff_transitions({"nginx.service": "fail"}, [ok("nginx.service")])
     assert [(t.old, t.new) for t in transitions] == [("fail", "ok")]
+
+
+def test_nginx_recovery_requires_https_redirect(monkeypatch):
+    monkeypatch.setattr("subprocess.run", lambda *a, **kw: SimpleNamespace(stdout="active"))
+    previous = {"nginx.service": "fail"}
+
+    def transitions():
+        return diff_transitions(previous, run_all(["nginx.service"], []))
+
+    def unavailable(*args, **kwargs):
+        raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(httpx, "head", unavailable)
+    assert transitions() == []
+    monkeypatch.setattr(httpx, "head", lambda *a, **kw: httpx.Response(502))
+    assert transitions() == []
+    redirect = httpx.Response(301, headers={"Location": "https://0xeljh.com/"})
+    monkeypatch.setattr(httpx, "head", lambda *a, **kw: redirect)
+    assert [t.new for t in transitions()] == ["ok"]
 
 
 def test_stable_states_are_silent():
