@@ -1,4 +1,6 @@
 {
+  "autoMemoryEnabled": false,
+  "cleanupPeriodDays": 365,
   "permissions": {
     "allow": [
       "mcp__opencode_bridge__opencode_implement_design"

@@ -3,7 +3,8 @@
   "update": "disable",
   "experimental": {
     "subagent_depth": 2,
-    "location_idle_timeout": "16 hours"
+    "location_idle_timeout": "60 minutes",
+    "home_memory": false
   },
   "compaction": {
     "auto": true,

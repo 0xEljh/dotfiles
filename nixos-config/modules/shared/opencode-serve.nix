@@ -123,6 +123,7 @@ in
           "XDG_STATE_HOME=%h/.local/state"
           "OPENCODE_ENABLE_EXA=1"
           "OPENCODE_CLAUDE_CLI=${pkgs.llm-agents.claude-code}/bin/claude"
+          "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"
           "CTX7_TELEMETRY_DISABLED=1"
         ] ++ cfg.extraEnvironment;
         EnvironmentFile = [ "-%h/.config/ai-tools/secrets.env" ];

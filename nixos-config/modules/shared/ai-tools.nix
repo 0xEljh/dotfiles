@@ -78,6 +78,7 @@ in
         # Do not set EXA_API_KEY: OpenCode sends that credential in the URL.
         OPENCODE_ENABLE_EXA = "1";
         OPENCODE_CLAUDE_CLI = "${pkgs.llm-agents.claude-code}/bin/claude";
+        CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1";
         CTX7_TELEMETRY_DISABLED = "1";
       };
 
@@ -161,6 +162,114 @@ in
           fi
         }
 
+        # Merge managed Codex settings into ~/.codex/config.toml without
+        # clobbering Codex-managed [tui] or [projects.*] entries.
+        reconcile_codex_config() {
+          local src="$1" dest="$2" tmp
+          if [ ! -f "$src" ]; then
+            echo "Warning: Source not found: $src"
+            return
+          fi
+          mkdir -p "$(dirname "$dest")"
+          [ -f "$dest" ] || : > "$dest"
+          tmp="$(mktemp "$dest.tmp.XXXXXX")"
+          if ${pkgs.python3}/bin/python3 - "$src" "$dest" "$tmp" <<'PY'
+import re
+import sys
+import tomllib
+
+src_path, dest_path, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(src_path, "rb") as f:
+    managed = tomllib.load(f)
+with open(dest_path, "r", encoding="utf-8") as f:
+    lines = f.read().splitlines()
+
+def format_toml_value(val):
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if isinstance(val, int):
+        return str(val)
+    if isinstance(val, str):
+        escaped = val.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    raise TypeError(f"Unsupported TOML value type: {type(val).__name__}")
+
+section_re = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
+
+def split_sections(raw_lines):
+    preamble = []
+    sections = []
+    current_name = None
+    current_lines = []
+    for line in raw_lines:
+        m = section_re.match(line)
+        if m:
+            if current_name is None:
+                preamble = current_lines
+            else:
+                sections.append([current_name, current_lines])
+            current_name = m.group(1).strip()
+            current_lines = [line]
+        else:
+            current_lines.append(line)
+    if current_name is None:
+        preamble = current_lines
+    else:
+        sections.append([current_name, current_lines])
+    return preamble, sections
+
+preamble, sections = split_sections(lines)
+
+for sec_name, table in managed.items():
+    if not isinstance(table, dict):
+        raise TypeError(f"Managed Codex config expects top-level tables, got {sec_name!r}")
+    match = next((s for s in sections if s[0] == sec_name), None)
+    if match is None:
+        block = [f"[{sec_name}]"] + [f"{k} = {format_toml_value(v)}" for k, v in table.items()]
+        sections.append([sec_name, block])
+    else:
+        sec_lines = match[1]
+        for k, v in table.items():
+            key_re = re.compile(rf"^\s*{re.escape(k)}\s*=")
+            rendered = f"{k} = {format_toml_value(v)}"
+            replaced = False
+            for idx in range(1, len(sec_lines)):
+                if key_re.match(sec_lines[idx]):
+                    sec_lines[idx] = rendered
+                    replaced = True
+                    break
+            if not replaced:
+                insert_at = len(sec_lines)
+                while insert_at > 1 and sec_lines[insert_at - 1].strip() == "":
+                    insert_at -= 1
+                sec_lines.insert(insert_at, rendered)
+
+out_blocks = []
+if any(l.strip() for l in preamble):
+    out_blocks.append("\n".join(preamble).rstrip())
+for _, sec_lines in sections:
+    out_blocks.append("\n".join(sec_lines).rstrip())
+merged = "\n\n".join(out_blocks).rstrip() + "\n"
+
+parsed = tomllib.loads(merged)
+for sec_name, table in managed.items():
+    for k, v in table.items():
+        if parsed.get(sec_name, {}).get(k) != v:
+            raise AssertionError(f"Failed to reconcile [{sec_name}].{k}")
+
+with open(out_path, "w", encoding="utf-8") as f:
+    f.write(merged)
+PY
+          then
+            chmod 600 "$tmp"
+            mv "$tmp" "$dest"
+            echo "Reconciled Codex config: $src -> $dest"
+          else
+            rm -f "$tmp"
+            echo "Warning: Failed to reconcile Codex config: $src"
+          fi
+        }
+
         # Antigravity sends ''${VAR} in mcp_config.json literally, so fill
         # placeholders from secrets.env here and keep the result private.
         render_antigravity_mcp() {
@@ -225,9 +334,10 @@ in
           ${agentSync}/bin/ai-agents-sync --seed-native --source-root "$AI_TOOLS" --home "$HOME"
         ''}
 
-        # Codex CLI: portable instructions and skills only, with no global MCPs.
+        # Codex CLI: portable instructions, skills, and managed config keys, with no global MCPs.
         link_skills "$AI_TOOLS/shared/skills" "$HOME/.agents/skills"
         concat_with_separator "$AI_TOOLS/shared/AI.md" "$AI_TOOLS/codex/AGENTS.md" "$HOME/.codex/AGENTS.md"
+        reconcile_codex_config "$AI_TOOLS/codex/config.toml" "$HOME/.codex/config.toml"
 
         # Antigravity: use the ~/.gemini paths that T3 also links into its
         # Antigravity profiles. The agy CLI reads ~/.agents/skills itself; T3
