@@ -6,7 +6,8 @@ Run `reclaim` from the Linux profile or `scripts/reclaim/reclaim` from the check
 reclaim --json                    # Routine inventory, read-only
 reclaim --apply --json            # Run the current recommended batch
 reclaim --scan --json             # Include slower investigations
-reclaim --only git --json         # Review merged worktrees
+reclaim --only git --json         # Review settled and merged checkouts
+reclaim --only git --apply --json # Retire eligible settled checkouts
 reclaim --apply --id git-…        # Use an actual ID from actions
 reclaim --history --json          # Newest run first
 ```
@@ -23,11 +24,19 @@ In a terminal, `reclaim` shows a summary. Press **Enter** to clean, **d** to ins
 | `tests` | Remove inactive, numbered pytest runs under `$TMPDIR` (default `/tmp`). Keep the current run. | Unrecognized contents and active runs are preserved. |
 | `builds` | Remove ignored Next.js builds and Cargo incremental caches in linked T3 and OpenCode checkouts. | Mixed outputs and other `target` contents stay in place. |
 | `caches` | Run `uv cache prune` on an idle cache. | Sizes of known package caches. These are not recovery estimates. |
-| `temp` | By ID only. | Compare `$TMPDIR/opencode/*/*.tar` with its `.tar.zst` byte for byte. Remove only the expanded duplicate. List large top-level files for inspection. |
-| `git` | By ID only. | Check linked worktrees under `~/.t3/worktrees` and `~/.local/share/opencode/worktree`. Remove the checkout with Git. Keep local and remote branches. |
+| `temp` | By ID only. | Compare `.tar` files one to three directories below `$TMPDIR/opencode` with adjacent `.tar.zst` files byte for byte. Skip active workspaces. Remove only the expanded duplicate. |
+| `git` | Outside quick cleanup. `--only git --apply` removes eligible settled T3 checkouts. | Other merged checkouts require an ID. Keep local and remote branches. |
 | `splice` | By ID only. | A run under `~/*/.git/splice/` can declare its `scratch/` disposable with the exact first line `RECLAIM: complete; scratch disposable` in `run.md`. Preserve the record and all other outputs. |
 
-Run on trusted, idle workspaces. Filesystem targets must be owned by the caller and unmodified for 24 hours. Checks cover visible same-user processes, mounts, and loop devices. They cannot lock out a new writer. Before selecting a worktree, verify its task has ended and the remote-tracking default branch is current. The scan uses local Git data, including ignored files, index flags, and reflogs. Nested checkouts and submodules stay for review.
+Run on trusted, idle workspaces. Filesystem targets must be owned by the caller and unmodified for 24 hours. Checks cover visible same-user processes, mounts, and loop devices. They cannot lock out a new writer.
+
+## Retire checkouts
+
+Git discovery checks direct linked checkouts under `~/.t3/worktrees` and `~/.local/share/opencode/worktree`. It skips local edits, ignored and untracked files, hidden index entries, extra Git administrative files, unique reflog history, nested repositories, and submodules. Removal uses `git worktree remove` without force and checks the retained branch tip.
+
+For T3, `reclaim` reads `~/.t3/userdata/statev2.sqlite` in read-only mode. All threads at the checkout path must be explicitly settled. Their latest settlement and update must both be more than 72 hours old. A branch match, an unchanged checkout registration since settlement, and no outstanding activity are required. These recommendations can include **unmerged commits**. Recreate a checkout with `git -C REPO worktree add PATH BRANCH` using the recorded `repo`, `target`, and `branch`.
+
+Unsettled threads or unreadable T3 state block removal. Without a matching thread or database, only merged checkouts are eligible by ID. Before selecting one, verify that its task has ended and the remote-tracking default branch is current.
 
 ## Read the result
 

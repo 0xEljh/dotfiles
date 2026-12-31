@@ -5,7 +5,8 @@ from pathlib import Path
 import re
 import time
 
-from core import Action, DAY, Preserve, owned, require, run, snapshot
+from core import Action, DAY, ERRORS, Preserve, explain, owned, require, run, snapshot
+from settlement import settlement, timestamp
 
 
 def git(path, *args):
@@ -76,24 +77,54 @@ def registration(tree, busy):
     return common.parent
 
 
-def merged(tree, busy):
+def checkout(tree, busy, *, settled=False):
     repo = registration(tree, busy)
     require(not (tree / ".gitmodules").exists(), "submodules need review")
-    branch = git(tree, "symbolic-ref", "--short", "HEAD")
-    base = git(repo, "symbolic-ref", "refs/remotes/origin/HEAD")
+    admin = Path(git(tree, "rev-parse", "--absolute-git-dir"))
+    require(admin == Path((tree / ".git").read_text().rstrip("\n")[8:]), "Git directory mismatch")
+    known = {
+        "HEAD",
+        "ORIG_HEAD",
+        "commondir",
+        "gitdir",
+        "index",
+        "logs",
+        "refs",
+        "COMMIT_EDITMSG",
+        "FETCH_HEAD",
+    }
+    require(all(p.name in known for p in admin.iterdir()), "extra Git administrative files")
+    ref = git(tree, "symbolic-ref", "HEAD")
+    branch = ref.removeprefix("refs/heads/")
+    head = git(tree, "rev-parse", "HEAD^{commit}")
     require(
-        base.startswith("refs/remotes/origin/")
-        and branch not in {base.removeprefix("refs/remotes/origin/"), "main", "dev", "master"},
-        "protected branch",
+        ref.startswith("refs/heads/")
+        and branch not in {"main", "dev", "master"}
+        and git(repo, "show-ref", "--verify", "--hash", ref) == head,
+        "protected or unverified local branch",
     )
-    head = git(tree, "rev-parse", "HEAD")
-    tip = git(repo, "rev-parse", base)
-    try:
-        git(repo, "merge-base", "--is-ancestor", head, tip)
-    except Preserve:
-        raise Preserve("not verified merged into " + base) from None
+    info = dict(repo=str(repo), branch=branch, head=head)
+    if not settled:
+        base = git(repo, "symbolic-ref", "refs/remotes/origin/HEAD")
+        require(
+            base.startswith("refs/remotes/origin/")
+            and branch != base.removeprefix("refs/remotes/origin/"),
+            "protected branch",
+        )
+        tip = git(repo, "rev-parse", base)
+        try:
+            git(repo, "merge-base", "--is-ancestor", head, tip)
+        except Preserve:
+            raise Preserve("not verified merged into " + base) from None
+        info.update(base=base, tip=tip)
     entries = git(tree, "ls-files", "-vz").split("\0")
     require(all(entry.startswith("H ") for entry in entries if entry), "hidden index entries")
+    require(
+        not any(
+            s.startswith("160000 ") for s in git(tree, "ls-files", "--stage", "-z").split("\0")
+        ),
+        "submodules need review",
+    )
     require(
         not git(
             tree,
@@ -112,12 +143,35 @@ def merged(tree, busy):
     history = set(git(tree, "reflog", "show", "--format=%H", "HEAD").splitlines())
     if history:
         require(
-            not git(repo, "rev-list", "--max-count=1", *history, "--not", "--all"),
+            not git(
+                repo,
+                "rev-list",
+                "--max-count=1",
+                *history,
+                "--not",
+                "--branches",
+                "--tags",
+                "--remotes",
+            ),
             "unique reflog history",
         )
-    return dict(
-        repo=str(repo), branch=branch, head=head, base=base, tip=tip, **snapshot(tree, busy, git=True)
-    )
+    info.update(snapshot(tree, busy, git=True))
+    evidence = settlement(tree)
+    if settled:
+        require(evidence and any(item[1] == branch for item in evidence), "T3 branch mismatch")
+        latest = max(evidence, key=lambda item: timestamp(item[2]))[2]
+        require(
+            (tree / ".git").stat().st_mtime <= timestamp(latest),
+            "checkout changed after settlement",
+        )
+        info.update(settled_at=latest, threads=len(evidence), identity=(info["identity"], evidence))
+    else:
+        require(evidence is None, "T3 association changed")
+    return info
+
+
+def settled_checkout(tree, busy):
+    return checkout(tree, busy, settled=True)
 
 
 def retire(tree, item):
@@ -125,21 +179,30 @@ def retire(tree, item):
     git(repo, "worktree", "remove", "--", str(tree))
     require(
         not os.path.lexists(tree)
-        and f"worktree {tree}\0" not in git(repo, "worktree", "list", "--porcelain", "-z"),
-        "registration remains",
+        and f"worktree {tree}\0" not in git(repo, "worktree", "list", "--porcelain", "-z")
+        and git(repo, "show-ref", "--verify", "--hash", "refs/heads/" + item["branch"])
+        == item["head"],
+        "registration remains or branch changed",
     )
 
 
 def worktrees(inv, quick):
     for tree in trees():
+        try:
+            settled = settlement(tree) is not None
+        except ERRORS as error:
+            inv.keep("git", tree, explain(error))
+            continue
         inv.offer(
             Action(
                 "git",
                 tree,
-                "merged checkout; verify task is finished; keep branch",
-                merged,
+                "T3 settled over 72h; keep branch"
+                if settled
+                else "merged checkout; verify task is finished; keep branch",
+                settled_checkout if settled else checkout,
                 retire,
-                recommended=False,
+                recommended=settled,
             )
         )
 
@@ -197,7 +260,9 @@ def build(path, busy):
             "unrecognized Cargo cache",
         )
         require(
-            all(p.is_dir() and re.fullmatch(r"[\w-]+-[a-z0-9]{8,}", p.name) for p in path.iterdir()),
+            all(
+                p.is_dir() and re.fullmatch(r"[\w-]+-[a-z0-9]{8,}", p.name) for p in path.iterdir()
+            ),
             "mixed Cargo cache",
         )
     return snapshot(path, busy)

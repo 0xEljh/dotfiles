@@ -1,8 +1,10 @@
 import getpass
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -85,13 +87,15 @@ class Reclaim(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("zstd"), "needs zstd")
     def test_duplicate_requires_exact_bytes_and_explicit_selection(self):
-        d = self.home / "opencode/archive"
+        d = self.home / "opencode/archive/phase/build"
         d.mkdir(parents=True)
         tar = d / "runtime.tar"
         tar.write_bytes(b"archive")
         subprocess.run(["zstd", "-q", str(tar)], check=True)
         age(d)
         args = ("--only", "temp")
+        with (d.parent / "job.log").open("w"):
+            self.assertEqual(self.cli(*args)["actions"], [])
         (item,) = self.cli(*args)["actions"]
         self.cli(*args, "--apply")
         self.assertTrue(tar.exists())
@@ -106,7 +110,9 @@ class Reclaim(unittest.TestCase):
         self.assertTrue((d / "runtime.tar.zst").exists())
 
     def git(self, *args):
-        return subprocess.check_output(["git", *args], cwd=self.home, env=self.env, text=True).strip()
+        return subprocess.check_output(
+            ["git", *args], cwd=self.home, env=self.env, text=True
+        ).strip()
 
     def project(self):
         self.git("init", "-q", "-b", "main", "project")
@@ -143,6 +149,117 @@ class Reclaim(unittest.TestCase):
         self.git("-C", str(self.tree), "commit", "--allow-empty", "-qm", "unique")
         age(self.tree)
         self.assertEqual(self.cli("--only", "git")["actions"], [])
+
+    def t3_project(self):
+        self.project()
+        self.git("-C", str(self.tree), "commit", "--allow-empty", "-qm", "unpublished")
+        age(self.tree)
+        db = self.home / ".t3/userdata/statev2.sqlite"
+        db.parent.mkdir()
+        self.db = sqlite3.connect(db)
+        self.addCleanup(self.db.close)
+        for name, extra in {
+            "threads": ",payload_json",
+            "runs": "",
+            "provider_threads": ",payload_json",
+            "provider_turns": "",
+            "provider_sessions": "",
+            "context_handoffs": "",
+            "runtime_requests": "",
+            "subagents": ",child_thread_id,completion_delivery_state",
+        }.items():
+            self.db.execute(
+                f"create table orchestration_v2_projection_{name}(thread_id,status{extra})"
+            )
+        self.db.execute(
+            "create table orchestration_v2_projection_context_transfers"
+            "(source_thread_id,target_thread_id,status)"
+        )
+        self.db.execute("create table scheduled_tasks(thread_id,enabled,pending_outcome_thread_id)")
+        self.db.execute("create table pending_settle_scripts(thread_id)")
+        self.thread("first")
+
+    def thread(self, name, hours=80, **overrides):
+        stamp = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+        row = dict(
+            id=name,
+            branch="feature",
+            worktreePath=str(self.tree),
+            settledOverride="settled",
+            settledAt=stamp,
+            updatedAt=stamp,
+        )
+        row.update(overrides)
+        with self.db:
+            self.db.execute(
+                "insert into orchestration_v2_projection_threads(thread_id,payload_json)"
+                " values(?,?)",
+                (name, json.dumps(row)),
+            )
+
+    def test_scoped_retirement_keeps_unpublished_tip(self):
+        self.t3_project()
+        args = ("--only", "git")
+        head = self.git("-C", str(self.tree), "rev-parse", "HEAD")
+        (key,) = self.cli(*args)["selected"]
+        self.thread("second")
+        self.cli("--apply", "--id", key, code=1)
+        self.assertTrue(self.tree.exists())
+        (result,) = self.cli(*args, "--apply")["results"]
+        self.assertEqual(result["status"], "done")
+        self.assertFalse(self.tree.exists())
+        self.assertEqual(self.git("-C", "project", "rev-parse", "feature"), head)
+
+    def test_all_threads_and_deliveries_must_be_finished(self):
+        self.t3_project()
+        args = ("--only", "git")
+        (key,) = self.cli(*args)["selected"]
+        with self.db:
+            self.db.execute(
+                "insert into orchestration_v2_projection_subagents "
+                "values('parent','completed','first','pending')"
+            )
+        self.cli("--apply", "--id", key, code=1)
+        with self.db:
+            self.db.execute("delete from orchestration_v2_projection_subagents")
+        self.thread("second", hours=71)
+        self.assertFalse(self.cli(*args, "--apply")["results"])
+        self.assertTrue(self.tree.exists())
+
+    def test_running_provider_turn_without_run_blocks_retirement(self):
+        self.t3_project()
+        with self.db:
+            self.db.execute(
+                "insert into orchestration_v2_projection_provider_turns values('first','running')"
+            )
+        self.assertFalse(self.cli("--only", "git", "--apply")["results"])
+        self.assertTrue(self.tree.exists())
+
+    def test_settlement_does_not_override_local_files(self):
+        self.t3_project()
+        (self.tree / "ignored").touch()
+        age(self.tree)
+        self.assertFalse(self.cli("--only", "git", "--apply")["results"])
+        (self.tree / "ignored").unlink()
+        age(self.tree)
+        admin = Path((self.tree / ".git").read_text().strip()[8:])
+        (admin / "handoff.md").write_text("unique notes")
+        self.assertFalse(self.cli("--only", "git", "--apply")["results"])
+        self.assertTrue(self.tree.exists())
+
+    def test_reused_path_and_pending_work_are_preserved(self):
+        self.t3_project()
+        args = ("--only", "git")
+        self.git("-C", str(self.tree), "branch", "-m", "new-task")
+        self.assertFalse(self.cli(*args)["actions"])
+        self.git("-C", str(self.tree), "branch", "-m", "feature")
+        with self.db:
+            self.db.execute("insert into orchestration_v2_projection_runs values('first','queued')")
+        self.assertFalse(self.cli(*args)["actions"])
+        with self.db:
+            self.db.execute("delete from orchestration_v2_projection_runs")
+        self.thread("other", settledOverride="unsettled")
+        self.assertFalse(self.cli(*args)["actions"])
 
     def test_build_outputs_do_not_sweep_mixed_target(self):
         self.project()

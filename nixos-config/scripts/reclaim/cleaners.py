@@ -38,6 +38,9 @@ def tests(inv, quick):
 
 
 def duplicate(path, busy):
+    root = temp_root() / "opencode"
+    workspace = root / path.relative_to(root).parts[0]
+    require(str(workspace) not in busy, "active temporary workspace")
     compressed = path.with_suffix(".tar.zst")
     require(path.is_file() and compressed.is_file(), "missing archive")
     source = snapshot(compressed, busy)
@@ -58,16 +61,32 @@ def duplicate(path, busy):
     return dict(info, retained=str(compressed), source=source["identity"])
 
 
+def archives(directory, depth=0):
+    for path in directory.iterdir():
+        if path.is_symlink():
+            continue
+        if depth and path.suffix == ".tar" and path.is_file():
+            if path.with_suffix(".tar.zst").is_file():
+                yield path
+        elif (
+            depth < 3
+            and path.name not in {".git", "node_modules", ".venv", "target"}
+            and path.is_dir()
+        ):
+            yield from archives(path, depth + 1)
+
+
 def temporary(inv, quick):
     root = temp_root() / "opencode"
     if not root.exists():
         return
     owned(root)
-    for path in sorted(root.glob("*/*.tar")):
-        if path.with_suffix(".tar.zst").is_file():
-            inv.offer(
-                Action("temp", path, "byte-identical to retained .tar.zst", duplicate, recommended=False)
+    for path in sorted(archives(root)):
+        inv.offer(
+            Action(
+                "temp", path, "byte-identical to retained .tar.zst", duplicate, recommended=False
             )
+        )
     large = [(p.lstat().st_blocks * 512, p) for p in root.iterdir() if p.is_file()]
     for size, p in sorted(large, reverse=True)[:10]:
         inv.observations.append(dict(category="temp", target=str(p), bytes=size))
@@ -111,7 +130,8 @@ def docker_cli(*args, timeout=60):
 
 def builder(target, busy):
     require(
-        os.environ.get("DOCKER_HOST", "unix:///var/run/docker.sock") == "unix:///var/run/docker.sock"
+        os.environ.get("DOCKER_HOST", "unix:///var/run/docker.sock")
+        == "unix:///var/run/docker.sock"
         and os.environ.get("DOCKER_CONTEXT", "default") == "default",
         "non-default Docker endpoint",
     )
@@ -134,7 +154,8 @@ def docker(inv, quick):
     for line in rows.splitlines():
         row = json.loads(line)
         require(
-            isinstance(row, dict) and "Type" in row and "TotalCount" in row, "unknown Docker df format"
+            isinstance(row, dict) and "Type" in row and "TotalCount" in row,
+            "unknown Docker df format",
         )
         inv.observations.append(dict(category="docker", usage=row))
         if row["Type"] == "Build Cache" and str(row["TotalCount"]) != "0":
