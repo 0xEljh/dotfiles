@@ -7,6 +7,11 @@ agents, hooks, and tests have access to that account's ambient credentials.
 
 From this directory, run `uv run --group dev pytest -q` for local checks.
 
+The operator-command test also builds Nix launchers and installs them into a
+disposable profile. When Nix is available, provide the deployment's pinned
+Nixpkgs through `NIX_PATH=nixpkgs=/path/to/nixpkgs`. It skips when Nix is absent.
+It never changes your normal profile, maintenance roots, or schedulers.
+
 ## Configure the hosts
 
 Start with the disabled examples: [coordinator](config.example.json) and
