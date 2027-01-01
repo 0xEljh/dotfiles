@@ -32,6 +32,8 @@ Use this template for a PR body:
 
 ## Design Choices
 
+## Blast Radius
+
 ## Related changes (optional)
 ```
 
@@ -200,6 +202,21 @@ sure that a reviewer is provided with sufficient context to understand the
 decision (that is contained within the PR text, and not simply name dropped;
 internal docs don't count). Acknowledge any trade-offs that were accepted.
 
+### Blast Radius
+
+Help a reviewer gauge risk and catch scope drift without hunting through the
+diff or screenshots:
+
+- **Door:** `two-way` (cheap to roll back) or `one-way` (destructive migration,
+  public contract/API removal, or hard-to-reverse data/state change), with a
+  one-line reason when `one-way`.
+- **Surfaces & risk:** the user-facing or downstream surfaces touched and what
+  could break (layout shifts, mobile/keyboard regressions, sibling-surface
+  drift, API consumers).
+- **Incidental changes:** every user-visible, copy, styling, layout, or
+  behavioral edit in the diff outside the headline goal. Write `None` when the
+  diff is strictly scoped.
+
 ### Related changes
 
 Help reviewers navigate related work. Distinguish dependencies from
@@ -223,8 +240,9 @@ repeating information already clear from the Summary.
 
 Again, this is a guide. It outlines the floor, not the ceiling. You can deviate
 from it, but do so with intent. The main purpose is to facilitate understanding
-within a limited amount of time. Shooting for 100% clarity, 80% accuracy is a
-good rule of thumb when it comes to that. Look at the diff and ask what
+within a limited amount of time. For diagrams and high-level summaries,
+shooting for 100% clarity, 80% accuracy is a good rule of thumb (never omit
+changed surfaces from Blast Radius). Look at the diff and ask what
 representation would actually help. A tiny state diagram, a before/after call
 graph, a table of input→output pairs, a timeline of commits, a confidence
 annotation per file, a single large callout with everything else collapsed —

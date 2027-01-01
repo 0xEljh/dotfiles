@@ -72,9 +72,9 @@ local directory.
 Determine the intended base branch and inspect `git diff <base>...HEAD` for the
 full PR change. For a body-only update, inspect the published diff instead.
 A diff summary or the latest commit alone is not sufficient.
-It's best to review the commits and their diffs and then to understand the
-overall blast radius of the changes: read the changed files and the surrounding
-code when the diffs alone don't fully explain the behavior. If available, the
+Reconcile every diff hunk against the handoff so unannounced UI, copy, layout,
+or behavioral edits surface in `Blast Radius`. Read the changed files and
+surrounding code when the diff alone does not explain the behavior. If available, the
 design doc is often useful for understanding the intention behind the changes
 (but is not an authoritative source on the implementation).
 
@@ -82,8 +82,10 @@ Commit and push only intended files. Preserve unrelated work. Base the PR
 description on the actual diff and available verification evidence. Keep the
 description accurate and be forthcoming about verification that was not run.
 Before returning or publishing the body, check each evidence claim against
-observed output or the handoff. Omit line counts unless taken from the exact
-diff's `--stat`. Claim link checks only for targets actually checked.
+observed output or the handoff, and verify that before/after UI screenshots
+show comparable states (note any mismatch beside them). Omit line counts unless
+taken from the exact diff's `--stat`. Claim link checks only for targets
+actually checked.
 
 On this note, hashes are often not that useful and in fact typically unfriendly
 to human reviewers, but links/urls are. Prefer links/urls over writing hashes.
