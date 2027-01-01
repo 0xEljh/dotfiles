@@ -3,12 +3,12 @@
 let
   name = "garden-learning";
   key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJHDcPVYl/ML203CkU1ke3bgEjIYMXbICPG8wKAO8N2n";
-  releaseName = "garden-learning-c1f8523b5aa3e577395871caaaa169432899ed64";
+  releaseName = "garden-learning-15e0db069395d62955ca285b398f6b7d8590f973";
   release =
     pkgs.runCommandLocal releaseName
       {
         outputHashMode = "recursive";
-        outputHash = "sha256-666twkP6vPYNR+pFSdzBZ+bBWg7bLUi/zcHUSko689o=";
+        outputHash = "sha256-0zhajqpwHM8zdjlBm8uLY4D6Z0y4je0HAzrNZTUZwGU=";
       }
       ''
         echo "Import the frozen renderer: nix-store --add-fixed --recursive sha256 ${releaseName}" >&2
